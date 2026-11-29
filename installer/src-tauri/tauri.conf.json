@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "installer",
-  "version": "0.1.0",
-  "identifier": "com.nihaa.installer",
+  "productName": "Armor3D Installer",
+  "version": "0.8.0",
+  "identifier": "com.nmcreator.armor3d.installer",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -12,6 +12,7 @@
   "app": {
     "windows": [
       {
+        "title": "Armor3D Installer",
         "width": 960,
         "height": 600,
         "decorations": false,
