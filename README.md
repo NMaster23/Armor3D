@@ -2,7 +2,7 @@
 ### Armor3D is an attempt at re-making Rhinoceros 8, a CAD drawing software. Armor3D is built with Python (main UI with CTK) and Rust (grid drawing + all 3D calculations).
 
 ## NOTICE
-Armor3D is a work in progress. Some tools are incomplete, and bugs are expected. Feedback and bug reports are appreciated!
+Armor3D is a work in progress. Some tools are incomplete, and bugs are expected. Feedback and bug reports are appreciated! Also please only test on a native windows 11 install, as compatibility with wine or any other such compatibility layers has not been tested.
 
 ## Rust Side
 The Rust core uses wgpu for viewport rendering and geometry, and is exposed to the Python interface through PyO3. The viewport handles drawing, snapping, selection, and editing operations. Some newer tools and rendering work are still being developed.
