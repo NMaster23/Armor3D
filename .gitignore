@@ -14,3 +14,4 @@ __pycache__/
 !.env.example
 /armor-core/target-codex/
 armor-core/Cargo.lock
+AI-Updates.md
