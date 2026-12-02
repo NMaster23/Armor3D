@@ -16,12 +16,29 @@ import aiconfig
 from pathlib import Path
 import os
 from armor_core import ViewportRenderer
+
+INSTALLER_CONFIG_PATH = (
+    Path(os.getenv("APPDATA") or Path.home())
+    / "NMCreator"
+    / "Armor3D"
+    / "config.json"
+)
+def loadinstallerconfig():
+    try:
+        loaded = json.loads(INSTALLER_CONFIG_PATH.read_text(encoding="utf-8"))
+        return loaded if isinstance(loaded, dict) else {}
+    except (OSError, json.JSONDecodeError, TypeError):
+        return {}
+INSTALLER_CONFIG = loadinstallerconfig()
+INSTALLER_STARTUP = INSTALLER_CONFIG.get("startup") if isinstance(INSTALLER_CONFIG.get("startup"), dict) else {}
+APP_VERSION = str(INSTALLER_CONFIG.get("version", "0.8.0"))
+
 connectfirstid = None
 connectfirstpoints = []
 connectsecondid = None
 arcstage = None
 connectsecondpoints = []
-ctk.set_appearance_mode('dark')
+ctk.set_appearance_mode('dark' if bool(INSTALLER_CONFIG.get("is_dark", True)) else 'light')
 CONTROL_HOVER_BG = "#080808"
 CONTROL_ACTIVE_BG = "#030303"
 CONTROL_HOVER_BORDER = "#777777"
@@ -659,8 +676,19 @@ def savedxcommands(path=None):
         return
     try:
         doc = ezdxf.new("R2010")
-        doc.units = units.MM
-        doc.header["$MEASUREMENT"] = 1
+        unit_map = {
+            "mm": (units.MM, 1),
+            "cm": (units.CM, 1),
+            "m": (units.M, 1),
+            "in": (units.IN, 0),
+            "ft": (units.FT, 0),
+        }
+        dxf_unit, dxf_measurement = unit_map.get(
+            str(uisettings.get("default_units", "mm")).lower(),
+            (units.MM, 1),
+        )
+        doc.units = dxf_unit
+        doc.header["$MEASUREMENT"] = dxf_measurement
         doc.layers.add(name='CUT', color=7)
         modelspace = doc.modelspace()
         for object_id, vertices, color, height, selected in scene:
@@ -707,11 +735,13 @@ SETTINGSPATH = (Path(os.getenv("APPDATA") or Path.home())
                 / 'Armor3D'
                 / "ui_settings.json")
 DEFAULTSETTINGS = {
-    "grid_snap": False,
+    "grid_snap": bool(INSTALLER_STARTUP.get("grid_snap", False)),
     "grid_spacing": 0.1,
     "text_font": "Arial",
-    "ortho": False,
-    "osnap": False,
+    "ortho": bool(INSTALLER_STARTUP.get("ortho", False)),
+    "osnap": bool(INSTALLER_STARTUP.get("osnap", False)),
+    "gumball": bool(INSTALLER_STARTUP.get("gumball", False)),
+    "default_units": str(INSTALLER_STARTUP.get("default_units", "mm")),
     "snap_modes": {
         "End": False,
         "Near": False,
@@ -810,7 +840,29 @@ def loadfont(fontpath):
     windll.gdi32.AddFontResourceExW(fontpath, FR_PRIVATE, 0)
 loadfont(getpath("Assets/Lexend-VariableFont_wght.ttf"))
 loadfont(getpath("Assets/Iceland-Regular.ttf"))
+try:
+    windll.shell32.SetCurrentProcessExplicitAppUserModelID("NMCreator.Armor3D")
+except Exception:
+    pass
 app = ctk.CTk()
+_app_icon_photo = None
+def apply_app_icon(window):
+    global _app_icon_photo
+    ico_path = Path(getpath("Assets/armor3d.ico"))
+    png_path = Path(getpath("Assets/armor3d.png"))
+    try:
+        if ico_path.exists():
+            window.iconbitmap(default=str(ico_path))
+    except Exception:
+        pass
+    try:
+        if png_path.exists():
+            _app_icon_photo = ImageTk.PhotoImage(Image.open(png_path).convert("RGBA"))
+            window.iconphoto(True, _app_icon_photo)
+    except Exception:
+        pass
+apply_app_icon(app)
+app.after(250, lambda: apply_app_icon(app))
 from tkinter import font
 app.title("Armor 3D - New File")
 app.geometry("1100x700")
@@ -3422,7 +3474,7 @@ materialstitle = ctk.CTkLabel(materials_sidebar, text='Materials', font=("Icelan
 materialstitle.pack(pady=(24, 12))
 
 materials_selected = None
-MATERIALS_DIR = Path(__file__).resolve().parent.parent / "Assets" / "Materials"
+MATERIALS_DIR = Path(getpath("Assets/Materials"))
 material_catalog = {
     "None": None,
     "Concrete 049": "Concrete049",
@@ -4468,7 +4520,10 @@ def saveuisettings():
     data = {
         "grid_snap":gridsnapon,
         "grid_spacing": gridspacing,
+        "ortho": orthoon,
         "osnap": onsapon,
+        "gumball": bool(uisettings.get("gumball", False)),
+        "default_units": str(uisettings.get("default_units", "mm")),
         "text_font": uisettings.get("text_font", "Arial"),
         "snap_modes": {
             name: enabled

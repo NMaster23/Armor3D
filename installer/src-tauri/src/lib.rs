@@ -2,7 +2,7 @@ use std::{fs::{self, File}, io::{BufWriter, Write}, os::windows::{ffi::OsStrExt,
 use app_dirs2::*;
 use curl::easy::{Easy, List};
 use serde::{Deserialize, Serialize};
-use tauri::{Emitter, Manager};
+use tauri::{Emitter, Manager, window::{ProgressBarState, ProgressBarStatus}};
 use window_vibrancy::apply_acrylic;
 use winreg::{RegKey, enums::HKEY_CURRENT_USER};
 
@@ -73,6 +73,13 @@ unsafe extern "system" {
     ) -> i32;
 }
 
+fn set_taskbar_progress(window: &tauri::Window, status: ProgressBarStatus, progress: Option<u64>) {
+    let _ = window.set_progress_bar(ProgressBarState {
+        status: Some(status),
+        progress,
+    });
+}
+
 pub fn emit_progress(
     window: &tauri::Window,
     progress: f32,
@@ -82,6 +89,13 @@ pub fn emit_progress(
     total: u64,
     speed_bps: u64,
 ) {
+    if stage == "download" && total == 0 && progress <= 12.0 {
+        set_taskbar_progress(window, ProgressBarStatus::Indeterminate, None);
+    } else {
+        let clamped = progress.clamp(0.0, 100.0).round() as u64;
+        set_taskbar_progress(window, ProgressBarStatus::Normal, Some(clamped));
+    }
+
     let _ = window.emit(
         "install-progress",
         Payload {
@@ -153,6 +167,7 @@ pub fn run() {
             get_launch_mode,
             get_install_status,
             uninstall_app,
+            clear_taskbar_progress,
         ])
         .setup(|app| {
             if let Some(window) = app.get_webview_window("main") {
@@ -189,6 +204,40 @@ fn save_config(install_dir: String) -> Result<String, String> {
     serde_json::to_writer_pretty(&mut writer, &default)
         .map_err(|e| format!("Error writing default config to json: {}", e))?;
     writer.flush().map_err(|e| e.to_string())?;
+
+    // Seed Armor3D's Python ui_settings.json on first install without overwriting existing user settings
+    if let Some(roaming) = dirs::data_dir() {
+        let py_dir = roaming.join("Armor3D");
+        let ui_settings_path = py_dir.join("ui_settings.json");
+        if !ui_settings_path.exists() {
+            fs::create_dir_all(&py_dir).map_err(|e| e.to_string())?;
+            let ui_defaults = serde_json::json!({
+                "grid_snap": default.startup.grid_snap,
+                "grid_spacing": 0.1,
+                "text_font": "Arial",
+                "ortho": default.startup.ortho,
+                "osnap": default.startup.osnap,
+                "gumball": default.startup.gumball,
+                "default_units": default.startup.default_units,
+                "snap_modes": {
+                    "End": false,
+                    "Near": false,
+                    "Int": false,
+                    "Mid": false,
+                    "Cen": false
+                },
+                "layer_color": "#FFFFFF",
+                "panel_ratio": 0.5
+            });
+            let ui_file = File::create(&ui_settings_path)
+                .map_err(|e| format!("Error creating ui_settings.json: {}", e))?;
+            let mut ui_writer = BufWriter::new(ui_file);
+            serde_json::to_writer_pretty(&mut ui_writer, &ui_defaults)
+                .map_err(|e| format!("Error writing ui_settings.json: {}", e))?;
+            ui_writer.flush().map_err(|e| e.to_string())?;
+        }
+    }
+
     Ok("Config written successfully".to_string())
 }
 
@@ -228,6 +277,7 @@ fn create_desktop_shortcut(exe_path: String) -> Result<(), String> {
     let shortcut_path = desktop.join("Armor3D.lnk");
     let mut sl = mslnk::ShellLink::new(&exe_path).map_err(|e| format!("Error creating shell link: {}", e))?;
     sl.set_name(Some("Armor3D CAD".to_string()));
+    sl.set_icon_location(Some(exe_path.clone()));
     sl.set_working_dir(Path::new(&exe_path).parent().map(|p| p.to_string_lossy().to_string()));
     sl.create_lnk(&shortcut_path).map_err(|e| e.to_string())?;
     Ok(())
@@ -240,6 +290,7 @@ fn create_start_menu_shortcut(exe_path: String) -> Result<(), String> {
     let short_path = dir.join("Armor3D.lnk");
     let mut sl = mslnk::ShellLink::new(&exe_path).map_err(|e| format!("Error creating shell link: {}", e))?;
     sl.set_name(Some("Armor3D CAD".to_string()));
+    sl.set_icon_location(Some(exe_path.clone()));
     sl.set_working_dir(Path::new(&exe_path).parent().map(|p| p.to_string_lossy().to_string()));
     sl.create_lnk(&short_path).map_err(|e| e.to_string())?;
     Ok(())
@@ -258,8 +309,10 @@ fn launch_installed_app(exe_path: String) -> Result<(), String> {
 #[tauri::command]
 async fn install_app(window: tauri::Window, target_dir: String, state: tauri::State<'_, Cancel>, create_desktop: bool, create_start: bool) -> Result<(), String> {
     let cancel_flag = Arc::clone(&state.0);
+    let cancel_check = Arc::clone(&state.0);
+    let taskbar_win = window.clone();
     cancel_flag.store(false, Ordering::SeqCst);
-    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+    let result = tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
         payload(&window, 5.0, "Checking disk space...", "prepare");
         let space = check_disk_space(target_dir.clone())?;
         if !space.enough {
@@ -369,7 +422,19 @@ async fn install_app(window: tauri::Window, target_dir: String, state: tauri::St
         }
         payload(&window, 100.0, "Installation Complete", "finished");
         Ok(())
-    }).await.map_err(|e| format!("Install task failed: {}", e))?
+    })
+    .await
+    .map_err(|e| format!("Install task failed: {}", e))
+    .and_then(|r| r);
+
+    if result.is_err() {
+        if cancel_check.load(Ordering::SeqCst) {
+            set_taskbar_progress(&taskbar_win, ProgressBarStatus::None, None);
+        } else {
+            set_taskbar_progress(&taskbar_win, ProgressBarStatus::Error, Some(100));
+        }
+    }
+    result
 }
 
 #[tauri::command]
@@ -433,7 +498,8 @@ fn get_install_status() -> Option<InstallStatus> {
 
 #[tauri::command]
 async fn uninstall_app(window: tauri::Window, rem_user_data: bool) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+    let taskbar_win = window.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
         payload(&window, 15.0, "Locating Armor3D...", "prepare");
         let install_dir = if let Some(status) = get_install_status() {
             PathBuf::from(status.install_dir)
@@ -496,5 +562,16 @@ async fn uninstall_app(window: tauri::Window, rem_user_data: bool) -> Result<(),
         Ok(())
     })
     .await
-    .map_err(|e| format!("Uninstall task failed: {}", e))?
+    .map_err(|e| format!("Uninstall task failed: {}", e))
+    .and_then(|r| r);
+
+    if result.is_err() {
+        set_taskbar_progress(&taskbar_win, ProgressBarStatus::Error, Some(100));
+    }
+    result
+}
+
+#[tauri::command]
+fn clear_taskbar_progress(window: tauri::Window) {
+    set_taskbar_progress(&window, ProgressBarStatus::None, None);
 }

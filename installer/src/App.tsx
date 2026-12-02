@@ -1,6 +1,5 @@
 import { useEffect, useId, useState } from "react";
 import "./App.css";
-import { Card, ProgressBar, ScrollShadow, Typography } from "@heroui/react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   ArrowRotateLeft,
@@ -13,8 +12,15 @@ import {
 } from "@gravity-ui/icons";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import armor3dIcon from "./assets/armor3d.png";
+import polylineTool from "./assets/tools/polylinez.png";
+import curveTool from "./assets/tools/curvez.png";
+import joinTool from "./assets/tools/joinz.png";
+import explodeTool from "./assets/tools/explode.png";
+import rectangleTool from "./assets/tools/rectangle.png";
+import textTool from "./assets/tools/text.png";
 
-type Screen = "welcome" | "installing" | "uninstalling";
+type Screen = "setup" | "uninstall-confirm" | "installing" | "uninstalling";
 
 interface InstallPaths {
   default_dir: string;
@@ -43,69 +49,74 @@ interface ProgressPayload {
 }
 
 const INSTALL_STAGES = [
-  { id: "prepare", label: "Checking disk space & preparing folder" },
-  { id: "download", label: "Downloading Armor3D from GitHub Releases" },
-  { id: "install", label: "Finalizing Armor3D executable" },
-  { id: "config", label: "Writing default configuration" },
-  { id: "register", label: "Registering with Windows Apps & Features" },
-  { id: "shortcuts", label: "Creating shortcuts" },
-  { id: "finished", label: "Installation complete" },
+  { id: "prepare", label: "Verify disk space and target folder" },
+  { id: "download", label: "Download Armor3D.exe from GitHub Releases" },
+  { id: "install", label: "Replace executable and verify file write" },
+  { id: "config", label: "Write config.json and seed ui_settings.json" },
+  { id: "register", label: "Install Uninstall.exe and register with Windows" },
+  { id: "shortcuts", label: "Create requested Windows shortcuts" },
+  { id: "finished", label: "Ready to launch" },
 ];
 
 const UNINSTALL_STAGES = [
-  { id: "prepare", label: "Locating Armor3D installation" },
-  { id: "remove", label: "Removing Armor3D executable" },
-  { id: "shortcuts", label: "Removing shortcuts" },
-  { id: "register", label: "Removing Windows registration" },
-  { id: "config", label: "Cleaning up configuration" },
-  { id: "cleanup", label: "Finalizing cleanup" },
+  { id: "prepare", label: "Locate installed Armor3D files" },
+  { id: "remove", label: "Delete Armor3D.exe" },
+  { id: "shortcuts", label: "Remove Desktop and Start Menu shortcuts" },
+  { id: "register", label: "Remove Windows Apps & Features entry" },
+  { id: "config", label: "Clean up configuration files" },
+  { id: "cleanup", label: "Remove uninstaller and empty folder" },
   { id: "finished", label: "Uninstall complete" },
 ];
 
-const FLAVOR_LINES = [
-  "Reticulating splines (mandatory by municipal code)",
-  "Polishing the toolbar with a microfiber cloth",
-  "Asking the high council for .3dm support",
-  "Negotiating an uneasy truce with your antivirus",
-  "Unstrangling stray TCP packets that arrived out of order",
-  "Warming up the wgpu rendering pipeline",
+const HANDMADE_TOOLS = [
+  { name: "Polyline", src: polylineTool },
+  { name: "Curve", src: curveTool },
+  { name: "Join", src: joinTool },
+  { name: "Explode", src: explodeTool },
+  { name: "Rectangle", src: rectangleTool },
+  { name: "Text", src: textTool },
 ];
 
 function formatBytes(bytes: number): string {
-  if (bytes <= 0) return "0 MB";
+  if (bytes <= 0) return "0.0 MB";
   const mb = bytes / (1024 * 1024);
-  if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
+  if (mb >= 1024) return `${(mb / 1024).toFixed(2)} GB`;
   return `${mb.toFixed(1)} MB`;
+}
+
+function getDriveLabel(path: string): string {
+  const match = path.match(/^([A-Za-z]:)/);
+  return match ? match[1].toUpperCase() : "Drive";
 }
 
 function App() {
   const desktopId = useId();
   const startMenuId = useId();
   const removeDataId = useId();
+  const progressLabelId = useId();
 
-  const [screen, setScreen] = useState<Screen>("welcome");
-  const [launchMode, setLaunchMode] = useState<"install" | "uninstall">("install");
+  const [screen, setScreen] = useState<Screen>("setup");
+  const [launchedAsUninstall, setLaunchedAsUninstall] = useState(false);
+  const [initializing, setInitializing] = useState(true);
   const [existingInstall, setExistingInstall] = useState<InstallStatus | null>(null);
-  const [isLoaded, setIsLoaded] = useState(false);
-
-  const fullText = "The Next Generation of CAD";
-  const [displayText, setDisplayText] = useState("");
-  const [isReady, setIsReady] = useState(false);
 
   const [installPath, setInstallPath] = useState("");
-  const [freeGB, setFreeGB] = useState<number | null>(null);
+  const [freeBytes, setFreeBytes] = useState<number | null>(null);
+  const [requiredBytes, setRequiredBytes] = useState<number>(1024 * 1024 * 1024);
   const [diskEnough, setDiskEnough] = useState(true);
+  const [checkingDisk, setCheckingDisk] = useState(false);
+  const [diskError, setDiskError] = useState<string | null>(null);
+
   const [createDesktop, setCreateDesktop] = useState(true);
   const [createStart, setCreateStart] = useState(true);
   const [removeUserData, setRemoveUserData] = useState(false);
 
   const [progress, setProgress] = useState(0);
-  const [statusMsg, setStatusMsg] = useState("Preparing...");
+  const [statusMsg, setStatusMsg] = useState("Waiting to start");
   const [stage, setStage] = useState("prepare");
   const [downloaded, setDownloaded] = useState(0);
   const [total, setTotal] = useState(0);
   const [speedBps, setSpeedBps] = useState(0);
-  const [flavorText, setFlavorText] = useState(FLAVOR_LINES[0]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [completionAnnouncement, setCompletionAnnouncement] = useState("");
   const [isWorking, setIsWorking] = useState(false);
@@ -114,20 +125,26 @@ function App() {
   const appWindow = getCurrentWebviewWindow();
 
   const refreshDiskSpace = async (path: string) => {
+    setCheckingDisk(true);
+    setDiskError(null);
     try {
       const info = await invoke<DiskSpaceInfo>("check_disk_space", {
         targetPath: path,
       });
-      setFreeGB(Math.round((info.free / 1024 ** 3) * 10) / 10);
+      setFreeBytes(info.free);
+      setRequiredBytes(info.required);
       setDiskEnough(info.enough);
-    } catch {
-      setFreeGB(null);
+    } catch (err) {
+      setFreeBytes(null);
       setDiskEnough(false);
+      setDiskError(`Could not check disk space: ${String(err)}`);
+    } finally {
+      setCheckingDisk(false);
     }
   };
 
   useEffect(() => {
-    const timer = setTimeout(() => setIsLoaded(true), 50);
+    let active = true;
 
     (async () => {
       try {
@@ -137,8 +154,11 @@ function App() {
           invoke<InstallPaths>("get_default_paths"),
         ]);
 
+        if (!active) return;
+
         if (mode === "uninstall") {
-          setLaunchMode("uninstall");
+          setLaunchedAsUninstall(true);
+          setScreen("uninstall-confirm");
         }
         setExistingInstall(status);
 
@@ -146,37 +166,23 @@ function App() {
         setInstallPath(initialPath);
         await refreshDiskSpace(initialPath);
       } catch (err) {
-        setErrorMsg(`Initialization error: ${String(err)}`);
+        if (active) {
+          setErrorMsg(`Setup failed to initialize: ${String(err)}`);
+        }
+      } finally {
+        if (active) {
+          setInitializing(false);
+        }
       }
     })();
 
-    return () => clearTimeout(timer);
+    return () => {
+      active = false;
+    };
   }, []);
-
-  useEffect(() => {
-    let index = 0;
-    const interval = setInterval(() => {
-      index++;
-      setDisplayText(fullText.slice(0, index));
-      if (index >= fullText.length) {
-        clearInterval(interval);
-        setTimeout(() => setIsReady(true), 200);
-      }
-    }, 35);
-    return () => clearInterval(interval);
-  }, []);
-
-  useEffect(() => {
-    if (screen !== "installing" || !isWorking || errorMsg) return;
-    let idx = 0;
-    const timer = setInterval(() => {
-      idx = (idx + 1) % FLAVOR_LINES.length;
-      setFlavorText(FLAVOR_LINES[idx]);
-    }, 2500);
-    return () => clearInterval(timer);
-  }, [screen, isWorking, errorMsg]);
 
   const handleBrowse = async () => {
+    setErrorMsg(null);
     try {
       const picked = await invoke<string | null>("pick_install_dir", {
         currentDir: installPath || null,
@@ -186,12 +192,12 @@ function App() {
         await refreshDiskSpace(picked);
       }
     } catch (err) {
-      setErrorMsg(`Could not open folder picker: ${String(err)}`);
+      setErrorMsg(`Folder picker error: ${String(err)}`);
     }
   };
 
   const startInstall = async () => {
-    if (!installPath || !diskEnough || isWorking) return;
+    if (initializing || checkingDisk || !installPath || !diskEnough || isWorking) return;
 
     setScreen("installing");
     setIsWorking(true);
@@ -200,7 +206,7 @@ function App() {
     setCompletionAnnouncement("");
     setProgress(0);
     setStage("prepare");
-    setStatusMsg("Preparing installation...");
+    setStatusMsg("Checking disk space...");
     setDownloaded(0);
     setTotal(0);
     setSpeedBps(0);
@@ -225,8 +231,9 @@ function App() {
       });
       setProgress(100);
       setStage("finished");
-      setStatusMsg("Installation Complete");
+      setStatusMsg("Armor3D is installed and ready to launch.");
       setCompletionAnnouncement("Armor3D installation complete.");
+      setExistingInstall({ install_dir: installPath, version: "0.8.0" });
     } catch (err) {
       setErrorMsg(String(err));
     } finally {
@@ -245,7 +252,7 @@ function App() {
     setCompletionAnnouncement("");
     setProgress(0);
     setStage("prepare");
-    setStatusMsg("Starting uninstall...");
+    setStatusMsg("Locating installed files...");
 
     const unlisten = await listen<ProgressPayload>("install-progress", (event) => {
       const p = event.payload;
@@ -258,8 +265,8 @@ function App() {
       await invoke("uninstall_app", { remUserData: removeUserData });
       setProgress(100);
       setStage("finished");
-      setStatusMsg("Armor3D has been uninstalled");
-      setCompletionAnnouncement("Armor3D has been uninstalled.");
+      setStatusMsg("Armor3D has been removed from this PC.");
+      setCompletionAnnouncement("Armor3D uninstall complete.");
       setExistingInstall(null);
     } catch (err) {
       setErrorMsg(String(err));
@@ -271,8 +278,14 @@ function App() {
 
   const handleCancel = async () => {
     setCancelling(true);
-    setStatusMsg("Cancelling installation...");
+    setStatusMsg("Stopping download and cleaning up temporary files...");
     await invoke("cancel_install");
+  };
+
+  const handleBack = () => {
+    setErrorMsg(null);
+    setScreen(launchedAsUninstall ? "uninstall-confirm" : "setup");
+    void invoke("clear_taskbar_progress");
   };
 
   const handleLaunch = async () => {
@@ -282,7 +295,7 @@ function App() {
       });
       await appWindow.close();
     } catch (err) {
-      setErrorMsg(`Installed, but failed to launch Armor3D: ${String(err)}`);
+      setErrorMsg(`Installed, but failed to start Armor3D: ${String(err)}`);
     }
   };
 
@@ -291,385 +304,608 @@ function App() {
     0,
     activeStages.findIndex((s) => s.id === stage)
   );
+  const isIndeterminate =
+    screen === "installing" && isWorking && stage === "download" && total === 0 && progress <= 12;
+  const progressState = errorMsg ? "error" : progress >= 100 ? "done" : "active";
+
+  const driveLabel = installPath ? getDriveLabel(installPath) : "Drive";
+  const freeText =
+    checkingDisk || initializing
+      ? "Checking..."
+      : freeBytes !== null
+      ? `${(freeBytes / 1024 ** 3).toFixed(1)} GB`
+      : "Unavailable";
+  const requiredGB = (requiredBytes / 1024 ** 3).toFixed(1);
 
   return (
-    <div
-      className={`dark w-screen h-screen flex flex-col bg-[#121217]/85 border border-white/10 rounded-xl overflow-hidden text-white transition-opacity duration-500 ${
-        isLoaded ? "opacity-100" : "opacity-0"
-      }`}
-    >
-      {/* Draggable Title Bar */}
+    <div className="w-screen h-screen flex flex-col bg-[#14171c] border border-[#2c333f] text-[#eef2f6] overflow-hidden">
+      {/* Slim Native-Style Window Chrome */}
       <header
         data-tauri-drag-region
-        className="flex items-center justify-between px-5 py-3 border-b border-white/10 bg-black/20 shrink-0 select-none"
+        className="flex items-center justify-between pl-3.5 pr-1 py-1 bg-[#0f1216] border-b border-[#262c36] shrink-0 select-none"
       >
-        <div data-tauri-drag-region className="flex items-center gap-2.5">
-          <span
+        <div data-tauri-drag-region className="flex items-center gap-2 min-w-0">
+          <img
+            src={armor3dIcon}
+            alt=""
             aria-hidden="true"
-            className="w-2.5 h-2.5 rounded-full bg-blue-500 shadow-sm shadow-blue-400"
+            className="w-4 h-4 rounded-[2px] pointer-events-none shrink-0"
           />
           <span
             data-tauri-drag-region
-            className="text-sm font-semibold tracking-wide text-zinc-200"
+            className="text-xs font-medium text-[#d5dce6] truncate"
           >
-            Armor3D {launchMode === "uninstall" ? "Uninstaller" : "Installer"}
+            Armor3D {screen === "uninstall-confirm" || screen === "uninstalling" ? "Uninstaller" : "Setup"}
           </span>
-          <span className="text-xs font-mono text-zinc-400">v0.8.0</span>
+          <span className="text-xs font-mono-tabular text-[#7d8796]">0.8.0</span>
         </div>
-        <div className="flex items-center gap-1.5">
+
+        <div className="flex items-center">
           <button
             type="button"
             onClick={() => appWindow.minimize()}
             aria-label="Minimize"
-            className="min-w-7 min-h-7 flex items-center justify-center rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+            className="min-w-9 min-h-7 flex items-center justify-center text-[#9ba5b4] hover:text-[#eef2f6] hover:bg-[#1e232c] transition-colors cursor-pointer"
           >
-            <Minus aria-hidden="true" className="w-4 h-4" />
+            <Minus aria-hidden="true" className="w-3.5 h-3.5" />
           </button>
           <button
             type="button"
             disabled={isWorking}
             onClick={() => appWindow.close()}
             aria-label="Close"
-            className="min-w-7 min-h-7 flex items-center justify-center rounded-lg text-zinc-400 hover:text-white hover:bg-red-500/80 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+            className="min-w-9 min-h-7 flex items-center justify-center text-[#9ba5b4] hover:text-white hover:bg-[#c93c37] disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
           >
-            <Xmark aria-hidden="true" className="w-4 h-4" />
+            <Xmark aria-hidden="true" className="w-3.5 h-3.5" />
           </button>
         </div>
       </header>
 
-      {/* Polite status announcer for completion */}
+      {/* Polite live region for operation completion */}
       <div role="status" aria-live="polite" className="sr-only">
         {completionAnnouncement}
       </div>
 
-      {/* Main Content */}
-      <main className="flex-1 flex items-center justify-center p-8 overflow-hidden">
-        {screen === "welcome" && launchMode === "uninstall" ? (
-          <div className="w-full max-w-[580px] flex flex-col items-center text-center gap-6">
-            <div className="w-14 h-14 rounded-2xl bg-red-500/15 border border-red-500/30 flex items-center justify-center">
-              <TrashBin aria-hidden="true" className="w-7 h-7 text-red-400" />
-            </div>
-            <div>
-              <h1 className="text-3xl font-bold text-white">Uninstall Armor3D</h1>
-              <p className="text-sm text-zinc-300 mt-2">
-                This will remove Armor3D and its shortcuts from:
-              </p>
-              <p className="text-xs font-mono text-zinc-200 bg-zinc-900/80 border border-white/10 rounded-lg px-3 py-2 mt-3 truncate">
-                {existingInstall?.install_dir || installPath}
-              </p>
-            </div>
-
-            <div className="flex items-center gap-2.5 text-sm text-zinc-200">
-              <input
-                id={removeDataId}
-                type="checkbox"
-                checked={removeUserData}
-                onChange={(e) => setRemoveUserData(e.target.checked)}
-                className="rounded w-4 h-4 accent-red-500 cursor-pointer"
+      {/* Asymmetric Two-Column Desktop Body */}
+      <div className="flex-1 flex min-h-0">
+        {/* Left Functional Rail: Identity, Handmade CAD Assets, System Spec */}
+        <aside className="w-[268px] shrink-0 bg-[#101318] border-r border-[#262c36] p-5 flex flex-col justify-between">
+          <div className="space-y-5">
+            {/* Brand Lockup */}
+            <div className="flex items-center gap-3">
+              <img
+                src={armor3dIcon}
+                alt=""
+                aria-hidden="true"
+                className="w-11 h-11 rounded-[4px] border border-[#2c333f] shrink-0"
               />
-              <label htmlFor={removeDataId} className="cursor-pointer">
-                Also delete saved UI settings, API key (.env), and AI chat history
-              </label>
-            </div>
-
-            <div className="flex items-center gap-3 w-full max-w-[360px] mt-2">
-              <button
-                type="button"
-                onClick={() => appWindow.close()}
-                className="flex-1 min-h-10 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-100 font-medium transition-colors cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={startUninstall}
-                className="flex-1 min-h-10 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-semibold shadow-lg shadow-red-600/20 transition-colors cursor-pointer"
-              >
-                Uninstall
-              </button>
-            </div>
-          </div>
-        ) : screen === "welcome" ? (
-          <div className="w-full max-w-[740px] flex flex-col items-center">
-            <h1 className="text-center text-5xl font-bold leading-tight bg-gradient-to-r from-white via-blue-200 to-zinc-400 bg-clip-text text-transparent min-h-[4rem]">
-              {displayText}
-              {!isReady && (
-                <span
-                  aria-hidden="true"
-                  className="inline-block w-[6px] h-[0.85em] bg-blue-400 ml-2 align-middle rounded-sm animate-pulse"
-                />
-              )}
-            </h1>
-
-            {existingInstall && (
-              <div className="mt-4 px-4 py-2 rounded-xl bg-blue-500/10 border border-blue-500/30 text-xs text-blue-200">
-                Armor3D <span className="font-mono font-semibold">v{existingInstall.version}</span>{" "}
-                is already installed. Continuing will update or reinstall it.
-              </div>
-            )}
-
-            {/* Install Directory Row */}
-            <div className="w-full max-w-[580px] mt-7">
-              <div className="flex items-center justify-between text-xs text-zinc-300 mb-1.5 px-1">
-                <span>Install location</span>
-                <span
-                  className={
-                    diskEnough
-                      ? "text-zinc-300 font-mono"
-                      : "text-red-400 font-mono font-semibold"
-                  }
-                >
-                  {freeGB !== null ? `${freeGB} GB free` : "Checking disk..."}
-                  {!diskEnough && " (1 GB required)"}
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <div className="flex-1 text-xs font-mono text-zinc-200 bg-zinc-900/90 border border-white/10 px-3.5 py-2.5 rounded-xl truncate">
-                  {installPath || "Loading default path..."}
-                </div>
-                <button
-                  type="button"
-                  onClick={handleBrowse}
-                  className="min-h-9 flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-white/10 text-xs font-medium text-zinc-100 transition-colors cursor-pointer shrink-0 select-none"
-                >
-                  <FolderOpen aria-hidden="true" className="w-4 h-4" />
-                  Browse
-                </button>
-              </div>
-            </div>
-
-            {/* Shortcut Checkboxes */}
-            <div className="flex items-center gap-6 mt-5">
-              <div className="flex items-center gap-2 text-xs text-zinc-200">
-                <input
-                  id={desktopId}
-                  type="checkbox"
-                  checked={createDesktop}
-                  onChange={(e) => setCreateDesktop(e.target.checked)}
-                  className="rounded w-4 h-4 cursor-pointer"
-                />
-                <label htmlFor={desktopId} className="cursor-pointer">
-                  Create Desktop Shortcut
-                </label>
-              </div>
-              <div className="flex items-center gap-2 text-xs text-zinc-200">
-                <input
-                  id={startMenuId}
-                  type="checkbox"
-                  checked={createStart}
-                  onChange={(e) => setCreateStart(e.target.checked)}
-                  className="rounded w-4 h-4 cursor-pointer"
-                />
-                <label htmlFor={startMenuId} className="cursor-pointer">
-                  Create Start Menu Shortcut
-                </label>
-              </div>
-            </div>
-
-            {errorMsg && (
-              <div
-                role="alert"
-                className="mt-4 flex items-center gap-2 text-xs text-red-200 bg-red-500/15 border border-red-500/35 px-3.5 py-2 rounded-lg"
-              >
-                <TriangleExclamation aria-hidden="true" className="w-4 h-4 shrink-0 text-red-400" />
-                <span>{errorMsg}</span>
-              </div>
-            )}
-
-            {/* Primary Actions */}
-            <div className="flex items-center gap-4 mt-8">
-              <button
-                type="button"
-                disabled={!isReady || !diskEnough || !installPath}
-                onClick={startInstall}
-                className={`transition-all duration-500 flex items-center justify-center px-8 h-[48px] rounded-full font-medium tracking-wide select-none ${
-                  isReady && diskEnough
-                    ? "bg-blue-500 hover:bg-blue-400 hover:scale-105 active:scale-95 text-white shadow-xl shadow-blue-500/30 cursor-pointer opacity-100"
-                    : "bg-zinc-700 text-zinc-400 cursor-not-allowed opacity-60"
-                }`}
-              >
-                {existingInstall ? "Update / Reinstall" : "Install Armor3D"} &rarr;
-              </button>
-
-              {existingInstall && (
-                <button
-                  type="button"
-                  onClick={() => setLaunchMode("uninstall")}
-                  className="flex items-center gap-1.5 px-5 h-[48px] rounded-full bg-zinc-800/80 hover:bg-red-500/20 hover:text-red-300 border border-white/10 text-sm text-zinc-200 transition-colors cursor-pointer select-none"
-                >
-                  <TrashBin aria-hidden="true" className="w-4 h-4" />
-                  Uninstall
-                </button>
-              )}
-            </div>
-          </div>
-        ) : (
-          /* Installing / Uninstalling Progress Card */
-          <div className="w-full max-w-[780px] bg-[#16161a] border border-[#2a2a32] rounded-2xl shadow-2xl p-7 text-white flex flex-col gap-5">
-            <div className="flex items-start justify-between gap-4">
               <div className="min-w-0">
-                <Typography type="h1" className="text-2xl font-semibold truncate">
-                  {errorMsg
-                    ? "Operation Failed"
-                    : progress >= 100
-                    ? statusMsg
-                    : screen === "uninstalling"
-                    ? "Uninstalling Armor3D..."
-                    : "Installing Armor3D..."}
-                </Typography>
-                {errorMsg ? (
-                  <p role="alert" className="text-xs text-red-300 mt-1">
-                    {errorMsg}
+                <p className="font-display text-2xl leading-none tracking-wide text-[#eef2f6]">
+                  ARMOR3D
+                </p>
+                <p className="text-xs text-[#9ba5b4] mt-1">
+                  3D CAD · Windows x64
+                </p>
+              </div>
+            </div>
+
+            {/* Real Handmade CAD Tool Strip from Assets/ */}
+            <div className="border border-[#262c36] rounded-[4px] overflow-hidden">
+              <div className="px-2.5 py-1.5 bg-[#161a21] border-b border-[#262c36] flex items-center justify-between">
+                <span className="text-xs font-medium text-[#b9c2cf]">Core Toolset</span>
+                <span className="text-xs font-mono-tabular text-[#7d8796]">wgpu + Python</span>
+              </div>
+              <div className="cad-blueprint-well p-2.5">
+                <ul className="grid grid-cols-2 gap-1.5 list-none m-0 p-0">
+                  {HANDMADE_TOOLS.map((tool) => (
+                    <li
+                      key={tool.name}
+                      className="flex items-center gap-2 px-2 py-1.5 rounded-[3px] bg-[#101318]/85 border border-[#232934]"
+                    >
+                      <img
+                        src={tool.src}
+                        alt=""
+                        aria-hidden="true"
+                        className="w-4 h-4 object-contain opacity-90 shrink-0"
+                      />
+                      <span className="text-xs text-[#b9c2cf] leading-tight truncate">
+                        {tool.name}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            {/* Key/Value Build & System Facts */}
+            <dl className="space-y-2.5 text-xs border-t border-[#262c36] pt-4 m-0">
+              <div className="flex items-baseline justify-between gap-2">
+                <dt className="text-[#7d8796]">Status</dt>
+                <dd className="m-0 font-medium text-[#eef2f6] text-right">
+                  {initializing
+                    ? "Checking..."
+                    : existingInstall
+                    ? `Installed (v${existingInstall.version})`
+                    : "Not installed"}
+                </dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-2">
+                <dt className="text-[#7d8796]">Release</dt>
+                <dd className="m-0 font-mono-tabular text-[#d5dce6]">v0.8.0 (latest)</dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-2">
+                <dt className="text-[#7d8796]">Required space</dt>
+                <dd className="m-0 font-mono-tabular text-[#d5dce6]">{requiredGB} GB min</dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-2">
+                <dt className="text-[#7d8796]">{driveLabel} available</dt>
+                <dd
+                  className={`m-0 font-mono-tabular font-medium ${
+                    !diskEnough && !initializing && !checkingDisk
+                      ? "text-[#f06a6a]"
+                      : "text-[#d5dce6]"
+                  }`}
+                >
+                  {freeText}
+                </dd>
+              </div>
+            </dl>
+          </div>
+
+          <p className="text-xs text-[#7d8796] leading-relaxed border-t border-[#262c36] pt-3 m-0">
+            Native Windows 10/11 build. Downloads directly from GitHub Releases.
+          </p>
+        </aside>
+
+        {/* Right Workspace + Docked Bottom Action Bar */}
+        <main className="flex-1 flex flex-col min-w-0 min-h-0 bg-[#14171c]">
+          {screen === "setup" ? (
+            <>
+              <div className="flex-1 overflow-y-auto px-7 py-6 space-y-6">
+                <div>
+                  <h1 className="heading-tight text-2xl font-semibold text-[#eef2f6] m-0">
+                    {existingInstall ? "Update or reinstall Armor3D" : "Install Armor3D"}
+                  </h1>
+                  <p className="text-sm text-[#9ba5b4] mt-1.5 max-w-[56ch]">
+                    {existingInstall
+                      ? `Armor3D v${existingInstall.version} was found on this PC. Continuing replaces Armor3D.exe while keeping your saved UI settings.`
+                      : "Choose where to place Armor3D.exe and which Windows shortcuts to create."}
                   </p>
-                ) : (
-                  <p className="text-xs text-zinc-300 mt-1 truncate">
-                    {screen === "installing" && isWorking ? flavorText : statusMsg}
-                  </p>
+                </div>
+
+                {/* Destination Folder */}
+                <section className="space-y-2">
+                  <div className="flex items-baseline justify-between gap-4">
+                    <span className="text-xs font-medium text-[#d5dce6]">
+                      Destination folder
+                    </span>
+                    <span
+                      className={`text-xs font-mono-tabular ${
+                        !diskEnough && !checkingDisk && !initializing
+                          ? "text-[#f06a6a] font-medium"
+                          : "text-[#9ba5b4]"
+                      }`}
+                    >
+                      {initializing || checkingDisk
+                        ? "Checking available drive space..."
+                        : freeBytes !== null
+                        ? `${freeText} free on ${driveLabel}`
+                        : "Drive space unavailable"}
+                    </span>
+                  </div>
+
+                  <div className="flex items-stretch gap-2">
+                    <div
+                      title={installPath}
+                      className="flex-1 min-w-0 px-3 py-2 rounded-[4px] bg-[#0c0f13] border border-[#2c333f] text-xs font-mono-tabular text-[#d5dce6] truncate flex items-center"
+                    >
+                      {initializing ? "Resolving default install directory..." : installPath}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={initializing}
+                      onClick={handleBrowse}
+                      className="min-h-9 px-3.5 py-2 rounded-[4px] bg-[#1e232c] hover:bg-[#262d38] border border-[#394250] text-xs font-medium text-[#eef2f6] disabled:opacity-45 disabled:cursor-not-allowed flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 select-none"
+                    >
+                      <FolderOpen aria-hidden="true" className="w-4 h-4 text-[#9ba5b4]" />
+                      Browse...
+                    </button>
+                  </div>
+
+                  {!initializing && !checkingDisk && !diskEnough && (
+                    <div
+                      role="alert"
+                      className="flex items-start gap-2 px-3 py-2 rounded-[4px] bg-[#2a1618] border border-[#7a2e34] text-xs text-[#f5b4b4]"
+                    >
+                      <TriangleExclamation
+                        aria-hidden="true"
+                        className="w-4 h-4 shrink-0 text-[#f06a6a] mt-0.5"
+                      />
+                      <span>
+                        {diskError ||
+                          `At least ${requiredGB} GB of free space is required on ${driveLabel}. Choose another drive or free up space.`}
+                      </span>
+                    </div>
+                  )}
+                </section>
+
+                {/* Shortcut Options */}
+                <section className="space-y-2">
+                  <span className="block text-xs font-medium text-[#d5dce6]">
+                    Shortcuts
+                  </span>
+                  <div className="border border-[#262c36] rounded-[4px] bg-[#101318] divide-y divide-[#262c36]">
+                    <div className="flex items-start gap-3 px-3.5 py-2.5 hover:bg-[#171b22] transition-colors">
+                      <input
+                        id={desktopId}
+                        type="checkbox"
+                        checked={createDesktop}
+                        onChange={(e) => setCreateDesktop(e.target.checked)}
+                        className="mt-0.5 w-4 h-4 cursor-pointer shrink-0"
+                      />
+                      <label htmlFor={desktopId} className="cursor-pointer flex-1">
+                        <span className="block text-sm text-[#eef2f6] leading-snug">
+                          Create Desktop shortcut
+                        </span>
+                        <span className="block text-xs text-[#7d8796]">
+                          Places Armor3D.lnk on your Desktop
+                        </span>
+                      </label>
+                    </div>
+
+                    <div className="flex items-start gap-3 px-3.5 py-2.5 hover:bg-[#171b22] transition-colors">
+                      <input
+                        id={startMenuId}
+                        type="checkbox"
+                        checked={createStart}
+                        onChange={(e) => setCreateStart(e.target.checked)}
+                        className="mt-0.5 w-4 h-4 cursor-pointer shrink-0"
+                      />
+                      <label htmlFor={startMenuId} className="cursor-pointer flex-1">
+                        <span className="block text-sm text-[#eef2f6] leading-snug">
+                          Create Start Menu shortcut
+                        </span>
+                        <span className="block text-xs text-[#7d8796]">
+                          Adds Armor3D to Windows Start Menu search
+                        </span>
+                      </label>
+                    </div>
+                  </div>
+                </section>
+
+                {errorMsg && (
+                  <div
+                    role="alert"
+                    className="flex items-start gap-2 px-3 py-2.5 rounded-[4px] bg-[#2a1618] border border-[#7a2e34] text-xs text-[#f5b4b4]"
+                  >
+                    <TriangleExclamation
+                      aria-hidden="true"
+                      className="w-4 h-4 shrink-0 text-[#f06a6a] mt-0.5"
+                    />
+                    <span className="break-words">{errorMsg}</span>
+                  </div>
                 )}
               </div>
-              {screen === "installing" && isWorking && (
-                <button
-                  type="button"
-                  disabled={cancelling}
-                  onClick={handleCancel}
-                  className="min-h-8 px-3.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-red-500/20 hover:text-red-300 border border-white/10 text-xs font-medium text-zinc-200 disabled:opacity-50 transition-colors cursor-pointer shrink-0 select-none"
-                >
-                  {cancelling ? "Cancelling..." : "Cancel"}
-                </button>
-              )}
-            </div>
 
-            <div className="w-full">
-              <ProgressBar
-                aria-label={screen === "uninstalling" ? "Uninstall progress" : "Installation progress"}
-                value={Math.round(progress)}
-                className="w-full"
-              >
-                <div className="flex justify-between items-center mb-2 text-xs text-zinc-300">
-                  <span>{statusMsg}</span>
-                  <div className="flex items-center gap-3 font-mono">
-                    {stage === "download" && total > 0 && (
-                      <span className="text-zinc-200">
-                        {formatBytes(downloaded)} / {formatBytes(total)}
-                        {speedBps > 0 ? ` • ${formatBytes(speedBps)}/s` : ""}
-                      </span>
-                    )}
-                    <ProgressBar.Output className="text-cyan-400 font-medium" />
+              {/* Docked Bottom Action Bar */}
+              <footer className="px-7 py-3.5 bg-[#101318] border-t border-[#262c36] flex items-center justify-between gap-4 shrink-0">
+                <div>
+                  {existingInstall ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setErrorMsg(null);
+                        setScreen("uninstall-confirm");
+                      }}
+                      className="min-h-9 px-3.5 py-2 rounded-[4px] bg-[#1e232c] hover:bg-[#2a181a] hover:text-[#f5b4b4] border border-[#394250] hover:border-[#7a2e34] text-xs font-medium text-[#d5dce6] flex items-center gap-1.5 transition-colors cursor-pointer select-none"
+                    >
+                      <TrashBin aria-hidden="true" className="w-3.5 h-3.5" />
+                      Uninstall...
+                    </button>
+                  ) : (
+                    <span className="text-xs text-[#7d8796]">
+                      No administrator rights required
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => appWindow.close()}
+                    className="min-h-9 px-4 py-2 rounded-[4px] bg-[#1e232c] hover:bg-[#262d38] border border-[#394250] text-xs font-medium text-[#d5dce6] transition-colors cursor-pointer select-none"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={initializing || checkingDisk || !diskEnough || !installPath}
+                    onClick={startInstall}
+                    className="min-h-9 px-6 py-2 rounded-[4px] bg-[#2f81f7] hover:bg-[#3d8bfd] active:bg-[#256fd6] disabled:bg-[#232934] disabled:text-[#6e7785] disabled:cursor-not-allowed text-xs font-semibold text-white transition-colors cursor-pointer select-none"
+                  >
+                    {initializing
+                      ? "Loading..."
+                      : existingInstall
+                      ? "Update Armor3D"
+                      : "Install"}
+                  </button>
+                </div>
+              </footer>
+            </>
+          ) : screen === "uninstall-confirm" ? (
+            <>
+              <div className="flex-1 overflow-y-auto px-7 py-6 space-y-5">
+                <div>
+                  <h1 className="heading-tight text-2xl font-semibold text-[#eef2f6] m-0">
+                    Uninstall Armor3D
+                  </h1>
+                  <p className="text-sm text-[#9ba5b4] mt-1.5 max-w-[56ch]">
+                    Removes the Armor3D executable, shortcuts, and Windows Apps &amp; Features
+                    registration from this PC.
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <span className="block text-xs font-medium text-[#d5dce6]">
+                    Installed folder
+                  </span>
+                  <div className="px-3 py-2 rounded-[4px] bg-[#0c0f13] border border-[#2c333f] text-xs font-mono-tabular text-[#d5dce6] truncate">
+                    {existingInstall?.install_dir || installPath || "Not found"}
                   </div>
                 </div>
-                <ProgressBar.Track className="h-3 w-full bg-zinc-800 rounded-full overflow-hidden">
-                  <ProgressBar.Fill
-                    className={`h-full rounded-full transition-all duration-150 ${
-                      errorMsg
-                        ? "bg-red-500"
-                        : "bg-gradient-to-r from-blue-500 to-cyan-400"
-                    }`}
+
+                <div className="border border-[#262c36] rounded-[4px] bg-[#101318] px-3.5 py-3 flex items-start gap-3 hover:bg-[#171b22] transition-colors">
+                  <input
+                    id={removeDataId}
+                    type="checkbox"
+                    checked={removeUserData}
+                    onChange={(e) => setRemoveUserData(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 accent-[#d94848] cursor-pointer shrink-0"
                   />
-                </ProgressBar.Track>
-              </ProgressBar>
-            </div>
+                  <label htmlFor={removeDataId} className="cursor-pointer flex-1">
+                    <span className="block text-sm text-[#eef2f6] leading-snug">
+                      Delete saved user data and API key
+                    </span>
+                    <span className="block text-xs text-[#7d8796]">
+                      Also removes %APPDATA%\Armor3D (ui_settings.json, chat_memory.json) and .env
+                    </span>
+                  </label>
+                </div>
+              </div>
 
-            <Card className="w-full p-0 bg-zinc-900/60 border border-white/5">
-              <ScrollShadow className="max-h-[210px] p-4" orientation="vertical">
-                <ul className="space-y-2.5 list-none m-0 p-0">
-                  {activeStages.map((item, idx) => {
-                    const isDone =
-                      progress >= 100 || (!errorMsg && idx < activeStageIndex);
-                    const isCurrent =
-                      !errorMsg && progress < 100 && idx === activeStageIndex;
-                    const isFailed = Boolean(errorMsg) && idx === activeStageIndex;
+              <footer className="px-7 py-3.5 bg-[#101318] border-t border-[#262c36] flex items-center justify-between gap-4 shrink-0">
+                <span className="text-xs text-[#7d8796]">
+                  Make sure Armor3D is closed before uninstalling.
+                </span>
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (launchedAsUninstall) {
+                        void appWindow.close();
+                      } else {
+                        setScreen("setup");
+                      }
+                    }}
+                    className="min-h-9 px-4 py-2 rounded-[4px] bg-[#1e232c] hover:bg-[#262d38] border border-[#394250] text-xs font-medium text-[#d5dce6] transition-colors cursor-pointer select-none"
+                  >
+                    {launchedAsUninstall ? "Cancel" : "Back"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={startUninstall}
+                    className="min-h-9 px-5 py-2 rounded-[4px] bg-[#c93c37] hover:bg-[#d94848] text-xs font-semibold text-white flex items-center gap-1.5 transition-colors cursor-pointer select-none"
+                  >
+                    <TrashBin aria-hidden="true" className="w-3.5 h-3.5" />
+                    Uninstall Armor3D
+                  </button>
+                </div>
+              </footer>
+            </>
+          ) : (
+            /* Installing / Uninstalling Progress Workspace */
+            <>
+              <div className="flex-1 overflow-y-auto px-7 py-6 flex flex-col gap-5 min-h-0">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="min-w-0">
+                    <h1
+                      id={progressLabelId}
+                      className="heading-tight text-2xl font-semibold text-[#eef2f6] m-0"
+                    >
+                      {errorMsg
+                        ? screen === "uninstalling"
+                          ? "Uninstall failed"
+                          : "Installation failed"
+                        : progress >= 100
+                        ? screen === "uninstalling"
+                          ? "Armor3D uninstalled"
+                          : "Armor3D installed"
+                        : screen === "uninstalling"
+                        ? "Uninstalling Armor3D"
+                        : "Installing Armor3D"}
+                    </h1>
+                    <p className="text-xs font-mono-tabular text-[#7d8796] mt-1 truncate">
+                      {installPath}
+                    </p>
+                  </div>
+                  <span className="font-mono-tabular text-xl font-semibold text-[#eef2f6] shrink-0">
+                    {isIndeterminate ? "…" : `${Math.round(progress)}%`}
+                  </span>
+                </div>
 
-                    return (
-                      <li
-                        key={item.id}
-                        className={`flex items-center gap-3 text-sm ${
-                          isDone
-                            ? "text-zinc-100"
-                            : isCurrent
-                            ? "text-cyan-300 font-medium"
-                            : isFailed
-                            ? "text-red-400 font-medium"
-                            : "text-zinc-400"
-                        }`}
-                      >
-                        {isDone ? (
-                          <Check aria-hidden="true" className="w-4 h-4 text-green-400 shrink-0" />
-                        ) : isFailed ? (
-                          <TriangleExclamation
-                            aria-hidden="true"
-                            className="w-4 h-4 text-red-400 shrink-0"
-                          />
-                        ) : isCurrent ? (
-                          <span
-                            aria-hidden="true"
-                            className="w-4 text-center text-cyan-400 animate-pulse font-bold shrink-0"
+                {/* Progress Bar + Real Download Telemetry */}
+                <div className="space-y-2">
+                  <div className="flex items-baseline justify-between gap-3 text-xs">
+                    <span className="text-[#d5dce6] truncate">{statusMsg}</span>
+                    <span className="font-mono-tabular text-[#9ba5b4] shrink-0">
+                      {screen === "installing" && stage === "download" && total > 0
+                        ? `${formatBytes(downloaded)} / ${formatBytes(total)}${
+                            speedBps > 0 ? ` · ${formatBytes(speedBps)}/s` : ""
+                          }`
+                        : isIndeterminate
+                        ? "Connecting to GitHub..."
+                        : ""}
+                    </span>
+                  </div>
+
+                  <progress
+                    aria-labelledby={progressLabelId}
+                    data-state={progressState}
+                    max={100}
+                    value={isIndeterminate ? undefined : Math.round(progress)}
+                    className="installer-progress"
+                  />
+                </div>
+
+                {errorMsg && (
+                  <div
+                    role="alert"
+                    className="flex items-start gap-2.5 px-3.5 py-2.5 rounded-[4px] bg-[#2a1618] border border-[#7a2e34] text-xs text-[#f5b4b4]"
+                  >
+                    <TriangleExclamation
+                      aria-hidden="true"
+                      className="w-4 h-4 shrink-0 text-[#f06a6a] mt-0.5"
+                    />
+                    <span className="break-words">{errorMsg}</span>
+                  </div>
+                )}
+
+                {/* Real Task Step Log */}
+                <div className="flex-1 min-h-0 flex flex-col border border-[#262c36] rounded-[4px] bg-[#0c0f13] overflow-hidden">
+                  <div className="px-3.5 py-1.5 bg-[#101318] border-b border-[#262c36] flex items-center justify-between text-xs text-[#7d8796]">
+                    <span>Progress log</span>
+                    <span className="font-mono-tabular">
+                      Step {Math.min(activeStageIndex + 1, activeStages.length)}/{activeStages.length}
+                    </span>
+                  </div>
+                  <div className="flex-1 overflow-y-auto px-3.5 py-3">
+                    <ul className="space-y-2 list-none m-0 p-0">
+                      {activeStages.map((item, idx) => {
+                        const isDone =
+                          progress >= 100 || (!errorMsg && idx < activeStageIndex);
+                        const isCurrent =
+                          !errorMsg && progress < 100 && idx === activeStageIndex;
+                        const isFailed = Boolean(errorMsg) && idx === activeStageIndex;
+
+                        return (
+                          <li
+                            key={item.id}
+                            className={`flex items-center gap-2.5 text-xs ${
+                              isDone
+                                ? "text-[#d5dce6]"
+                                : isCurrent
+                                ? "text-[#eef2f6] font-medium"
+                                : isFailed
+                                ? "text-[#f06a6a] font-medium"
+                                : "text-[#656f7e]"
+                            }`}
                           >
-                            &gt;
-                          </span>
-                        ) : (
-                          <span aria-hidden="true" className="w-4 text-center text-zinc-500 shrink-0">
-                            •
-                          </span>
-                        )}
-                        <span className="truncate">{item.label}</span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </ScrollShadow>
-            </Card>
+                            {isDone ? (
+                              <Check
+                                aria-hidden="true"
+                                className="w-3.5 h-3.5 text-[#3fb950] shrink-0"
+                              />
+                            ) : isFailed ? (
+                              <TriangleExclamation
+                                aria-hidden="true"
+                                className="w-3.5 h-3.5 text-[#f06a6a] shrink-0"
+                              />
+                            ) : isCurrent ? (
+                              <span
+                                aria-hidden="true"
+                                className="w-3.5 text-center font-mono-tabular font-bold text-[#2f81f7] shrink-0"
+                              >
+                                &gt;
+                              </span>
+                            ) : (
+                              <span
+                                aria-hidden="true"
+                                className="w-3.5 text-center font-mono-tabular text-[#4a5464] shrink-0"
+                              >
+                                ·
+                              </span>
+                            )}
+                            <span className="truncate">{item.label}</span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                </div>
+              </div>
 
-            {/* Footer Action Buttons */}
-            {errorMsg ? (
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setErrorMsg(null);
-                    setScreen("welcome");
-                  }}
-                  className="px-5 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-sm text-zinc-100 font-medium transition-colors cursor-pointer select-none"
-                >
-                  Back
-                </button>
-                <button
-                  type="button"
-                  onClick={screen === "uninstalling" ? startUninstall : startInstall}
-                  className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl bg-blue-500 hover:bg-blue-400 text-sm text-white font-semibold transition-colors cursor-pointer select-none"
-                >
-                  <ArrowRotateLeft aria-hidden="true" className="w-4 h-4" />
-                  Retry
-                </button>
-              </div>
-            ) : progress >= 100 && screen === "installing" ? (
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => appWindow.close()}
-                  className="px-5 py-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-sm text-zinc-100 font-medium transition-colors cursor-pointer select-none"
-                >
-                  Close
-                </button>
-                <button
-                  type="button"
-                  onClick={handleLaunch}
-                  className="flex-1 py-3 bg-blue-500 hover:bg-blue-400 text-white font-semibold rounded-xl shadow-lg shadow-blue-500/20 cursor-pointer transition-colors select-none"
-                >
-                  Launch Armor3D &rarr;
-                </button>
-              </div>
-            ) : progress >= 100 && screen === "uninstalling" ? (
-              <button
-                type="button"
-                onClick={() => appWindow.close()}
-                className="w-full py-3 bg-zinc-800 hover:bg-zinc-700 text-white font-semibold rounded-xl cursor-pointer transition-colors select-none"
-              >
-                Close
-              </button>
-            ) : null}
-          </div>
-        )}
-      </main>
+              {/* Docked Bottom Action Bar */}
+              <footer className="px-7 py-3.5 bg-[#101318] border-t border-[#262c36] flex items-center justify-between gap-4 shrink-0">
+                <span className="text-xs text-[#7d8796]">
+                  {isWorking
+                    ? "Progress is also shown on the Windows taskbar icon."
+                    : errorMsg
+                    ? "No partial files were left in the target folder."
+                    : progress >= 100
+                    ? "All steps finished."
+                    : ""}
+                </span>
+
+                <div className="flex items-center gap-2.5">
+                  {isWorking && screen === "installing" ? (
+                    <button
+                      type="button"
+                      disabled={cancelling}
+                      onClick={handleCancel}
+                      className="min-h-9 px-4 py-2 rounded-[4px] bg-[#1e232c] hover:bg-[#2a181a] hover:text-[#f5b4b4] border border-[#394250] hover:border-[#7a2e34] text-xs font-medium text-[#d5dce6] disabled:opacity-45 transition-colors cursor-pointer select-none"
+                    >
+                      {cancelling ? "Cancelling..." : "Cancel"}
+                    </button>
+                  ) : errorMsg ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={handleBack}
+                        className="min-h-9 px-4 py-2 rounded-[4px] bg-[#1e232c] hover:bg-[#262d38] border border-[#394250] text-xs font-medium text-[#d5dce6] transition-colors cursor-pointer select-none"
+                      >
+                        Back
+                      </button>
+                      <button
+                        type="button"
+                        onClick={screen === "uninstalling" ? startUninstall : startInstall}
+                        className="min-h-9 px-5 py-2 rounded-[4px] bg-[#2f81f7] hover:bg-[#3d8bfd] text-xs font-semibold text-white flex items-center gap-1.5 transition-colors cursor-pointer select-none"
+                      >
+                        <ArrowRotateLeft aria-hidden="true" className="w-3.5 h-3.5" />
+                        Retry
+                      </button>
+                    </>
+                  ) : progress >= 100 && screen === "installing" ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => appWindow.close()}
+                        className="min-h-9 px-4 py-2 rounded-[4px] bg-[#1e232c] hover:bg-[#262d38] border border-[#394250] text-xs font-medium text-[#d5dce6] transition-colors cursor-pointer select-none"
+                      >
+                        Close
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleLaunch}
+                        className="min-h-9 px-6 py-2 rounded-[4px] bg-[#2f81f7] hover:bg-[#3d8bfd] text-xs font-semibold text-white transition-colors cursor-pointer select-none"
+                      >
+                        Launch Armor3D
+                      </button>
+                    </>
+                  ) : progress >= 100 && screen === "uninstalling" ? (
+                    <button
+                      type="button"
+                      onClick={() => appWindow.close()}
+                      className="min-h-9 px-5 py-2 rounded-[4px] bg-[#1e232c] hover:bg-[#262d38] border border-[#394250] text-xs font-semibold text-[#eef2f6] transition-colors cursor-pointer select-none"
+                    >
+                      Close
+                    </button>
+                  ) : null}
+                </div>
+              </footer>
+            </>
+          )}
+        </main>
+      </div>
     </div>
   );
 }

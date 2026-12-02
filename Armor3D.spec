@@ -17,6 +17,7 @@ networkx_datas, networkx_binaries, networkx_hiddenimports = collect_optional("ne
 ROOT = Path(SPEC).resolve().parent
 UI_DIR = ROOT / "CTK UI"
 ASSETS_DIR = ROOT / "Assets"
+ICON_PATH = ASSETS_DIR / "armor3d.ico"
 
 extension_spec = importlib.util.find_spec("armor_core.armor_core")
 if extension_spec is None or extension_spec.origin is None:
@@ -69,4 +70,5 @@ exe = EXE(
     strip=False,
     upx=True,
     console=False,
+    icon=str(ICON_PATH) if ICON_PATH.exists() else None,
 )

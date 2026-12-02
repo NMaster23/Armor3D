@@ -19,6 +19,7 @@
         "transparent": true,
         "center": true,
         "fullscreen": false,
+        "skipTaskbar": false,
         "shadow": true,
         "resizable": false
       }
