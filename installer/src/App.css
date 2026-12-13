@@ -18,9 +18,6 @@
 
 :root {
   color-scheme: dark;
-  --surface-window: #14171c;
-  --surface-rail: #101318;
-  --surface-well: #0c0f13;
   --surface-control: #1e232c;
   --surface-control-hover: #262d38;
   --border-subtle: #262c36;
@@ -28,9 +25,6 @@
   --text-primary: #eef2f6;
   --text-secondary: #9ba5b4;
   --text-muted: #7d8796;
-  --accent: #2f81f7;
-  --accent-hover: #3d8bfd;
-  --accent-active: #256fd6;
   --danger: #d94848;
   --danger-hover: #e05757;
   --success: #3fb950;
@@ -47,7 +41,7 @@ body,
   background: var(--surface-window);
   color: var(--text-primary);
   overflow: hidden;
-  font-family: "Lexend", system-ui, sans-serif;
+  font-family: "Segoe UI", system-ui, sans-serif;
   line-height: 1.5;
   text-align: start;
   scrollbar-color: #4a5464 var(--surface-well);

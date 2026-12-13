@@ -13,8 +13,8 @@
     "windows": [
       {
         "title": "Armor3D Installer",
-        "width": 960,
-        "height": 600,
+        "width": 740,
+        "height": 470,
         "decorations": false,
         "transparent": true,
         "center": true,
