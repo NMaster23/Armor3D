@@ -2,9 +2,11 @@ import { useEffect, useId, useState } from "react";
 import "./App.css";
 import { invoke } from "@tauri-apps/api/core";
 import {
+    ArrowRight,
   ArrowRotateLeft,
   Check,
   FolderOpen,
+  Gear,
   Minus,
   TrashBin,
   TriangleExclamation,
@@ -19,8 +21,10 @@ import joinTool from "./assets/tools/joinz.png";
 import explodeTool from "./assets/tools/explode.png";
 import rectangleTool from "./assets/tools/rectangle.png";
 import textTool from "./assets/tools/text.png";
+import { Button, Label, ProgressBar, Typography } from "@heroui/react";
+import { exit } from "@tauri-apps/api/app";
 
-type Screen = "setup" | "uninstall-confirm" | "installing" | "uninstalling";
+type Screen = "setup" | "uninstall-confirm" | "installing" | "uninstalling" | "configuring";
 
 interface InstallPaths {
   default_dir: string;
@@ -316,6 +320,77 @@ function App() {
       ? `${(freeBytes / 1024 ** 3).toFixed(1)} GB`
       : "Unavailable";
   const requiredGB = (requiredBytes / 1024 ** 3).toFixed(1);
+  return (
+    <>
+      {screen === "setup" && (
+        <>
+          <div className="flex items-center justify-center h-screen">
+            <Button onClick={startInstall}>
+              Install Armor3D <ArrowRight />
+            </Button>
+          </div>
+          <div className="fixed top-2 left-2 p-4">
+            <Button isIconOnly variant="tertiary" onClick={() => exit(0)}>
+              <Xmark />
+            </Button>
+          </div>
+          <div className="fixed bottom-2 left-2 p-4">
+            <Button isIconOnly variant="secondary">
+              <Gear />
+            </Button>
+          </div>
+          <div className="fixed bottom-2 right-2 p-4" onClick={startUninstall}>
+            <Button isIconOnly variant="danger">
+              <TrashBin />
+            </Button>
+          </div>
+        </>
+      )}
+      {screen === "configuring" && (
+        <>
+          
+        </>
+      )}
+      {screen === "installing" && (
+        <>
+          <Typography type="h1" align="center" className="my-3">Armor3D</Typography>
+          <div className="flex flex-col items-center justify-center my-20 mx-5">
+              <ProgressBar value={progress}>
+                <Label>Installing</Label>
+                <ProgressBar.Output />
+                <ProgressBar.Track>
+                  <ProgressBar.Fill className={
+                      progress === 100
+                      ? "bg-success"
+                      : "bg-accent"
+                  }/>
+                </ProgressBar.Track>
+              </ProgressBar>
+              <div className="bg-[#36454F] my-3 w-full">      
+                <Typography type="h6" className="my-3 mx-3">Terminal Output:</Typography>
+              </div>
+          </div>
+        </>
+      )}
+      {screen === "uninstalling" && (
+        <>
+          <div className="flex items-center justify-center h-screen">
+            <ProgressBar value={progress}>
+              <Label>Uninstalling</Label>
+              <ProgressBar.Output />
+              <ProgressBar.Track>
+                <ProgressBar.Fill className={
+                  progress === 100
+                  ? "bg-success"
+                  : "bg-accent"
+                }/>
+              </ProgressBar.Track>
+            </ProgressBar>
+          </div>
+        </>
+      )}
+    </>
+  );
 }
 
 export default App;

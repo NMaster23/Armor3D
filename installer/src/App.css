@@ -1,22 +1,9 @@
 @import "tailwindcss";
 
-@font-face {
-  font-family: "Iceland";
-  src: url("./assets/fonts/Iceland-Regular.ttf") format("truetype");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Lexend";
-  src: url("./assets/fonts/Lexend-VariableFont_wght.ttf") format("truetype");
-  font-weight: 100 900;
-  font-style: normal;
-  font-display: swap;
-}
+@import "@heroui/styles";
 
 :root {
+  font-family: "Nova";
   color-scheme: dark;
   --surface-control: #1e232c;
   --surface-control-hover: #262d38;
@@ -47,114 +34,7 @@ body,
   scrollbar-color: #4a5464 var(--surface-well);
 }
 
-.font-display {
-  font-family: "Iceland", "Lexend", sans-serif;
-}
-
-.heading-tight {
-  letter-spacing: -0.025em;
-  text-wrap: balance;
-}
-
-.font-mono-tabular {
-  font-family: "Cascadia Mono", "Consolas", ui-monospace, monospace;
-  font-variant-numeric: tabular-nums;
-}
-
-:where(button, input):focus-visible {
-  outline: 2px solid #58a6ff;
-  outline-offset: 2px;
-}
-
-/* Native <progress> bar — flat Steam-style determinate + indeterminate */
-progress.installer-progress {
-  appearance: none;
-  display: block;
-  inline-size: 100%;
-  block-size: 0.625rem;
-  border: 1px solid var(--border-subtle);
-  border-radius: 3px;
-  overflow: clip;
-  background: var(--surface-well);
-  container-type: inline-size;
-  --progress-bar-fill: var(--accent);
-  --progress-bar-indeterminate-size: 28%;
-  --progress-bar-indeterminate-animation-duration: 1.4s;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  progress.installer-progress {
-    --progress-bar-indeterminate-animation-duration: 10s;
-  }
-}
-
-progress.installer-progress[data-state="error"] {
-  --progress-bar-fill: var(--danger);
-}
-
-progress.installer-progress[data-state="done"] {
-  --progress-bar-fill: var(--success);
-}
-
-progress.installer-progress:indeterminate {
-  --progress-bar-animation: progress-bar-indeterminate
-    var(--progress-bar-indeterminate-animation-duration) infinite linear;
-}
-
-progress.installer-progress:dir(rtl):indeterminate {
-  --progress-bar-animation: progress-bar-indeterminate
-    var(--progress-bar-indeterminate-animation-duration) infinite linear reverse;
-}
-
-progress.installer-progress::-webkit-progress-bar {
-  background: transparent;
-}
-
-progress.installer-progress::-webkit-progress-value {
-  background: var(--progress-bar-fill);
-  border-radius: 2px;
-  transition: inline-size 150ms linear;
-  animation: var(--progress-bar-animation, revert-rule);
-}
-
-progress.installer-progress::-moz-progress-bar {
-  background: var(--progress-bar-fill);
-  border-radius: 2px;
-  transition: inline-size 150ms linear;
-  animation: var(--progress-bar-animation, revert-rule);
-}
-
-@keyframes progress-bar-indeterminate {
-  from,
-  to {
-    inline-size: var(--progress-bar-indeterminate-size);
-    margin-right: auto;
-  }
-  from {
-    translate: -100%;
-  }
-  to {
-    translate: 100cqi;
-  }
-}
-
-/* Subtle drafting grid background ONLY behind the real handmade tool strip */
-.cad-blueprint-well {
-  background-color: #0b0e12;
-  background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
-  background-size: 16px 16px;
-}
-
-@media (forced-colors: active) {
-  progress.installer-progress {
-    border: 1px solid ButtonBorder;
-    background: Canvas;
-    --progress-bar-fill: Highlight;
-  }
-  .cad-blueprint-well {
-    background-image: none;
-    border: 1px solid ButtonBorder;
-  }
+@font-face {
+  font-family: "Nova";
+  src: "../assets/fonts/NovaMono-Regular.ttf";
 }
