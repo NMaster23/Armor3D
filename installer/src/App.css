@@ -3,7 +3,7 @@
 @import "@heroui/styles";
 
 :root {
-  font-family: "Nova";
+  font-family: "Commissioner";
   color-scheme: dark;
   --surface-control: #1e232c;
   --surface-control-hover: #262d38;
@@ -15,6 +15,7 @@
   --danger: #d94848;
   --danger-hover: #e05757;
   --success: #3fb950;
+  --accent: #357ec7;
   accent-color: var(--accent);
 }
 
@@ -28,13 +29,16 @@ body,
   background: var(--surface-window);
   color: var(--text-primary);
   overflow: hidden;
-  font-family: "Segoe UI", system-ui, sans-serif;
+  font-family: "Commissioner";
   line-height: 1.5;
   text-align: start;
   scrollbar-color: #4a5464 var(--surface-well);
 }
 
 @font-face {
-  font-family: "Nova";
-  src: "../assets/fonts/NovaMono-Regular.ttf";
+  font-family: "Commissioner";
+  src: url("./assets/fonts/Commissioner-VariableFont.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
 }

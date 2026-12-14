@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from "react";
 import "./App.css";
 import { invoke } from "@tauri-apps/api/core";
 import {
+    ArrowLeft,
     ArrowRight,
   ArrowRotateLeft,
   Check,
@@ -21,10 +22,10 @@ import joinTool from "./assets/tools/joinz.png";
 import explodeTool from "./assets/tools/explode.png";
 import rectangleTool from "./assets/tools/rectangle.png";
 import textTool from "./assets/tools/text.png";
-import { Button, Label, ProgressBar, Typography } from "@heroui/react";
+import { Button, Checkbox, Chip, Dropdown, Input, Label, Link, ProgressBar, TextField, Typography } from "@heroui/react";
 import { exit } from "@tauri-apps/api/app";
 
-type Screen = "setup" | "uninstall-confirm" | "installing" | "uninstalling" | "configuring";
+type Screen = "setup" | "uninstall-confirm" | "installing" | "uninstalling" | "configuring" | "finished-install" | "finished-uninstall";
 
 interface InstallPaths {
   default_dir: string;
@@ -114,7 +115,7 @@ function App() {
   const [createDesktop, setCreateDesktop] = useState(true);
   const [createStart, setCreateStart] = useState(true);
   const [removeUserData, setRemoveUserData] = useState(false);
-
+  const [defaultUnits, setDefaultUnits] = useState("mm");
   const [progress, setProgress] = useState(0);
   const [statusMsg, setStatusMsg] = useState("Waiting to start");
   const [stage, setStage] = useState("prepare");
@@ -232,6 +233,7 @@ function App() {
         targetDir: installPath,
         createDesktop,
         createStart,
+        default_units,
       });
       setProgress(100);
       setStage("finished");
@@ -335,7 +337,7 @@ function App() {
             </Button>
           </div>
           <div className="fixed bottom-2 left-2 p-4">
-            <Button isIconOnly variant="secondary">
+            <Button isIconOnly variant="secondary" onClick={() => setScreen("configuring")}>
               <Gear />
             </Button>
           </div>
@@ -348,12 +350,83 @@ function App() {
       )}
       {screen === "configuring" && (
         <>
-          
+          <Button className="fixed top-2 left-2 p-4" variant="tertiary" onPress={() => setScreen("setup")}>
+            <ArrowLeft />
+          </Button>
+          <Typography type="h1" align="center" className="my-3">Settings</Typography>
+          <div className="flex space-x-5 w-full justify-start">
+            <Button isIconOnly className="left-2 top-3" onPress={handleBrowse}>
+              <FolderOpen />
+            </Button>
+            <TextField value={installPath} isReadOnly>
+              <Label>Installation Path</Label>
+              <Input />
+            </TextField>
+          </div>
+          {!diskEnough && (
+            <TriangleExclamation color="red" />
+          )}
+          <Typography type="body-xs" className="px-15">{freeText} free on {driveLabel}</Typography>
+          <div className="px-2 py-2 flex flex-col gap-4">
+              <div className="px-3">
+              <Checkbox id="desk-shortcut" isSelected={createDesktop} onChange={setCreateDesktop}>
+                <Checkbox.Content>
+                  <Checkbox.Control>
+                    <Checkbox.Indicator />
+                  </Checkbox.Control>
+                  <Label>
+                    Desktop Shortcut
+                  </Label>
+                </Checkbox.Content>
+              </Checkbox>
+              <Checkbox id="start-shortcut" isSelected={createStart} onChange={setCreateStart}>
+                <Checkbox.Content>
+                  <Checkbox.Control>
+                    <Checkbox.Indicator />
+                  </Checkbox.Control>
+                  <Label>
+                    Start Menu Shortcut
+                  </Label>
+                </Checkbox.Content>
+              </Checkbox>
+            </div>
+            <Dropdown>
+              <Button>
+                Units: {defaultUnits}
+              </Button>
+              <Dropdown.Popover>
+                <Dropdown.Menu selectionMode="single" selectedKeys={new Set([defaultUnits])} onAction={(key) => setDefaultUnits(String(key))}>
+                  <Dropdown.Item id="mm" textValue="mm">
+                    <Label>Millimeters (mm)</Label>
+                  </Dropdown.Item>
+                  <Dropdown.Item id="cm" textValue="cm">
+                    <Label>Centimeters (cm)</Label>
+                  </Dropdown.Item>
+                  <Dropdown.Item id="m" textValue="m">
+                    <Label>Meters (m)</Label>
+                  </Dropdown.Item>
+                  <Dropdown.Item id="in" textValue="in">
+                    <Label>Inches (in)</Label>
+                  </Dropdown.Item>
+                  <Dropdown.Item id="ft" textValue="ft">
+                    <Label>Feet (ft)</Label>
+                  </Dropdown.Item>
+                </Dropdown.Menu>
+              </Dropdown.Popover>
+            </Dropdown>
+          </div>
         </>
       )}
       {screen === "installing" && (
         <>
-          <Typography type="h1" align="center" className="my-3">Armor3D</Typography>
+          <Typography type="h1" align="center" className="my-3">Armor3D Installing...</Typography>
+          {progress === 100 && (
+            <div className="fixed top-2 right-2 p-4">
+              <Button isIconOnly variant="tertiary" onClick={() => setScreen("finished-install")}>
+                <ArrowRight />
+              </Button>
+            </div>
+          )}
           <div className="flex flex-col items-center justify-center my-20 mx-5">
               <ProgressBar value={progress}>
                 <Label>Installing</Label>
@@ -374,20 +447,46 @@ function App() {
       )}
       {screen === "uninstalling" && (
         <>
-          <div className="flex items-center justify-center h-screen">
-            <ProgressBar value={progress}>
-              <Label>Uninstalling</Label>
-              <ProgressBar.Output />
-              <ProgressBar.Track>
-                <ProgressBar.Fill className={
-                  progress === 100
-                  ? "bg-success"
-                  : "bg-accent"
-                }/>
-              </ProgressBar.Track>
-            </ProgressBar>
+          <Typography type="h1" align="center" className="my-3">Armor3D</Typography>
+          {progress === 100 && (
+            <div className="fixed top-2 right-2 p-4">
+              <Button isIconOnly variant="tertiary" onClick={() => setScreen("finished-uninstall")}>
+                <ArrowRight />
+              </Button>
+            </div>
+          )}
+          <div className="flex flex-col items-center justify-center my-20 mx-5">
+              <ProgressBar value={progress}>
+                <Label>Removing</Label>
+                <ProgressBar.Output />
+                <ProgressBar.Track>
+                  <ProgressBar.Fill className={
+                      progress === 100
+                      ? "bg-success"
+                      : "bg-danger"
+                  }/>
+                </ProgressBar.Track>
+              </ProgressBar>
+              <div className="bg-[#36454F] my-3 w-full">      
+                <Typography type="h6" className="my-3 mx-3">Terminal Output:</Typography>
+              </div>
           </div>
         </>
+      )}
+      {screen === "finished-install" && (
+        <div className="flex-col items-center justify-center h-screen">
+          <Chip color="success">
+            Finished Install
+          </Chip>
+        </div>
+      )}
+      {screen === "finished-uninstall" && (
+        <div className="flex-col items-center justify-center h-screen">
+          <Typography type="h1" align="center">Successfully Uninstalled</Typography>
+          <Link href="https://github.com/NMaster23/Armor3D/issues">
+            <Link.Icon />
+          </Link>
+        </div>
       )}
     </>
   );

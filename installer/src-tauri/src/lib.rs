@@ -181,7 +181,7 @@ pub fn run() {
 }
 
 #[tauri::command]
-fn save_config(install_dir: String) -> Result<String, String> {
+fn save_config(install_dir: String, default_units: String) -> Result<String, String> {
     let dir = get_app_root(AppDataType::UserConfig, &APP_INFO)
         .map_err(|e| format!("Error getting config dir: {}", e))?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -190,7 +190,7 @@ fn save_config(install_dir: String) -> Result<String, String> {
         ortho: false,
         grid_snap: false,
         gumball: false,
-        default_units: "mm".to_string(),
+        default_units,
     };
     let default = Config {
         is_dark: true,
@@ -307,7 +307,7 @@ fn launch_installed_app(exe_path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn install_app(window: tauri::Window, target_dir: String, state: tauri::State<'_, Cancel>, create_desktop: bool, create_start: bool) -> Result<(), String> {
+async fn install_app(window: tauri::Window, target_dir: String, state: tauri::State<'_, Cancel>, create_desktop: bool, create_start: bool, default_units: String) -> Result<(), String> {
     let cancel_flag = Arc::clone(&state.0);
     let cancel_check = Arc::clone(&state.0);
     let taskbar_win = window.clone();
@@ -403,7 +403,7 @@ async fn install_app(window: tauri::Window, target_dir: String, state: tauri::St
             return Err(format!("Could not install Armor3D.exe. If Armor3D is open please close: {}", e));
         }
         payload(&window, 89.0, "Writing configuration...", "config");
-        save_config(target_dir.clone())?;
+        save_config(target_dir.clone(), default_units.clone())?;
         payload(&window, 91.0, "Registering with Windows...", "register");
         let uninstaller_path = dest.join("Uninstall.exe");
         if let Ok(current_exe) = std::env::current_exe() {
