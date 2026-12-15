@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import "./App.css";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -13,12 +13,6 @@ import {
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import armor3dIcon from "./assets/armor3d.png";
-import polylineTool from "./assets/tools/polylinez.png";
-import curveTool from "./assets/tools/curvez.png";
-import joinTool from "./assets/tools/joinz.png";
-import explodeTool from "./assets/tools/explode.png";
-import rectangleTool from "./assets/tools/rectangle.png";
-import textTool from "./assets/tools/text.png";
 import { Button, Checkbox, Chip, Dropdown, Input, Label, Link, ProgressBar, TextField, Typography } from "@heroui/react";
 import { exit } from "@tauri-apps/api/app";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -57,35 +51,6 @@ interface ProgressPayload {
   stage: string;
 }
 
-const INSTALL_STAGES = [
-  { id: "prepare", label: "Verify disk space and target folder" },
-  { id: "download", label: "Download Armor3D.exe from GitHub Releases" },
-  { id: "install", label: "Replace executable and verify file write" },
-  { id: "config", label: "Write config.json and seed ui_settings.json" },
-  { id: "register", label: "Install Uninstall.exe and register with Windows" },
-  { id: "shortcuts", label: "Create requested Windows shortcuts" },
-  { id: "finished", label: "Ready to launch" },
-];
-
-const UNINSTALL_STAGES = [
-  { id: "prepare", label: "Locate installed Armor3D files" },
-  { id: "remove", label: "Delete Armor3D.exe" },
-  { id: "shortcuts", label: "Remove Desktop and Start Menu shortcuts" },
-  { id: "register", label: "Remove Windows Apps & Features entry" },
-  { id: "config", label: "Clean up configuration files" },
-  { id: "cleanup", label: "Remove uninstaller and empty folder" },
-  { id: "finished", label: "Uninstall complete" },
-];
-
-const HANDMADE_TOOLS = [
-  { name: "Polyline", src: polylineTool },
-  { name: "Curve", src: curveTool },
-  { name: "Join", src: joinTool },
-  { name: "Explode", src: explodeTool },
-  { name: "Rectangle", src: rectangleTool },
-  { name: "Text", src: textTool },
-];
-
 function formatBytes(bytes: number): string {
   if (bytes <= 0) return "0.0 MB";
   const mb = bytes / (1024 * 1024);
@@ -99,11 +64,6 @@ function getDriveLabel(path: string): string {
 }
 
 function App() {
-  const desktopId = useId();
-  const startMenuId = useId();
-  const removeDataId = useId();
-  const progressLabelId = useId();
-
   const [screen, setScreen] = useState<Screen>("setup");
   const [launchedAsUninstall, setLaunchedAsUninstall] = useState(false);
   const [initializing, setInitializing] = useState(true);
@@ -111,11 +71,8 @@ function App() {
 
   const [installPath, setInstallPath] = useState("");
   const [freeBytes, setFreeBytes] = useState<number | null>(null);
-  const [requiredBytes, setRequiredBytes] = useState<number>(1024 * 1024 * 1024);
   const [diskEnough, setDiskEnough] = useState(true);
   const [checkingDisk, setCheckingDisk] = useState(false);
-  const [diskError, setDiskError] = useState<string | null>(null);
-
   const [createDesktop, setCreateDesktop] = useState(true);
   const [createStart, setCreateStart] = useState(true);
   const [removeUserData, setRemoveUserData] = useState(false);
@@ -136,7 +93,6 @@ function App() {
   const [total, setTotal] = useState(0);
   const [speedBps, setSpeedBps] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [completionAnnouncement, setCompletionAnnouncement] = useState("");
   const [isWorking, setIsWorking] = useState(false);
   const [cancelling, setCancelling] = useState(false);
 
@@ -144,18 +100,15 @@ function App() {
 
   const refreshDiskSpace = async (path: string) => {
     setCheckingDisk(true);
-    setDiskError(null);
     try {
       const info = await invoke<DiskSpaceInfo>("check_disk_space", {
         targetPath: path,
       });
       setFreeBytes(info.free);
-      setRequiredBytes(info.required);
       setDiskEnough(info.enough);
     } catch (err) {
       setFreeBytes(null);
       setDiskEnough(false);
-      setDiskError(`Could not check disk space: ${String(err)}`);
     } finally {
       setCheckingDisk(false);
     }
@@ -221,7 +174,6 @@ function App() {
     setIsWorking(true);
     setCancelling(false);
     setErrorMsg(null);
-    setCompletionAnnouncement("");
     setProgress(0);
     setStage("prepare");
     setStatusMsg("Checking disk space...");
@@ -254,7 +206,6 @@ function App() {
       setProgress(100);
       setStage("finished");
       setStatusMsg("Armor3D is installed and ready to launch.");
-      setCompletionAnnouncement("Armor3D installation complete.");
       setExistingInstall({ install_dir: installPath, version: "0.8.0" });
     } catch (err) {
       setErrorMsg(String(err));
@@ -272,7 +223,6 @@ function App() {
     setScreen("uninstalling");
     setIsWorking(true);
     setErrorMsg(null);
-    setCompletionAnnouncement("");
     setProgress(0);
     setStage("prepare");
     setStatusMsg("Locating installed files...");
@@ -291,7 +241,6 @@ function App() {
       setProgress(100);
       setStage("finished");
       setStatusMsg("Armor3D has been removed from this PC.");
-      setCompletionAnnouncement("Armor3D uninstall complete.");
       setExistingInstall(null);
     } catch (err) {
       setErrorMsg(String(err));
@@ -325,15 +274,6 @@ function App() {
     }
   };
 
-  const activeStages = screen === "uninstalling" ? UNINSTALL_STAGES : INSTALL_STAGES;
-  const activeStageIndex = Math.max(
-    0,
-    activeStages.findIndex((s) => s.id === stage)
-  );
-  const isIndeterminate =
-    screen === "installing" && isWorking && stage === "download" && total === 0 && progress <= 12;
-  const progressState = errorMsg ? "error" : progress >= 100 ? "done" : "active";
-
   const driveLabel = installPath ? getDriveLabel(installPath) : "Drive";
   const freeText =
     checkingDisk || initializing
@@ -341,7 +281,6 @@ function App() {
       : freeBytes !== null
       ? `${(freeBytes / 1024 ** 3).toFixed(1)} GB`
       : "Unavailable";
-  const requiredGB = (requiredBytes / 1024 ** 3).toFixed(1);
   const terminalBox = (
     <>
       <div className="bg-[var(--surface-well)] border border-[var(--border-subtle)] rounded-lg my-3 w-full overflow-hidden">
@@ -394,7 +333,7 @@ function App() {
     <>
       {screen === "setup" && (
         <>
-          <div className="flex flex-col items-center justifyt-center gap-5 h-screen">
+          <div className="flex flex-col items-center justify-center gap-5 h-screen">
             <img src={armor3dIcon} className="w-16 h-16 rounded-lg" />
             <Button isDisabled={initializing || !diskEnough} onPress={startInstall}>
               {existingInstall ? "Update Armor3D" : "Install Armor3D"} <ArrowRight />
