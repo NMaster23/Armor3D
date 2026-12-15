@@ -363,7 +363,6 @@ async fn install_app(window: tauri::Window, target_dir: String, state: tauri::St
         let mut last_emit = Instant::now().checked_sub(Duration::from_secs(1)).unwrap_or_else(Instant::now);
         let mut last_bytes: u64 = 0;
         let mut last_log = Instant::now();
-        let mut last_run = 0;
         payload(&window, 12.0, "Connecting to Github for Download", "download");
         let perform_res = {
             let mut transfer = easy.transfer();

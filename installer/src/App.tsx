@@ -1,17 +1,14 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, useRef } from "react";
 import "./App.css";
 import { invoke } from "@tauri-apps/api/core";
 import {
     ArrowLeft,
     ArrowRight,
-  ArrowRotateLeft,
-  Check,
-  FolderOpen,
-  Gear,
-  Minus,
-  TrashBin,
-  TriangleExclamation,
-  Xmark,
+    FolderOpen,
+    Gear,
+    TrashBin,
+    TriangleExclamation,
+    Xmark,
 } from "@gravity-ui/icons";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -24,6 +21,7 @@ import rectangleTool from "./assets/tools/rectangle.png";
 import textTool from "./assets/tools/text.png";
 import { Button, Checkbox, Chip, Dropdown, Input, Label, Link, ProgressBar, TextField, Typography } from "@heroui/react";
 import { exit } from "@tauri-apps/api/app";
+import { openUrl } from "@tauri-apps/plugin-opener";
 
 type Screen = "setup" | "uninstall-confirm" | "installing" | "uninstalling" | "configuring" | "finished-install" | "finished-uninstall";
 
@@ -134,7 +132,7 @@ function App() {
   };
   useEffect(() => {
     logEndRef.current?.scrollIntoView({ behavior: "smooth"});
-  }, ["logs"])
+  }, [logs])
   const [total, setTotal] = useState(0);
   const [speedBps, setSpeedBps] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -285,6 +283,9 @@ function App() {
       setStatusMsg(p.msg);
       setStage(p.stage);
     });
+    const unListenLog = await listen<{ level: string, line: string }>("install-log", (event) => {
+      pushLog(event.payload.level, event.payload.line);
+    });
     try {
       await invoke("uninstall_app", { remUserData: removeUserData });
       setProgress(100);
@@ -296,6 +297,7 @@ function App() {
       setErrorMsg(String(err));
     } finally {
       unlisten();
+      unListenLog();
       setIsWorking(false);
     }
   };
@@ -342,10 +344,10 @@ function App() {
   const requiredGB = (requiredBytes / 1024 ** 3).toFixed(1);
   const terminalBox = (
     <>
-      <div className="bg-[var(--surface-well)] border border-[var(--border-subtle)] roundeed-lg my-3 w-full overflow-hidden">
+      <div className="bg-[var(--surface-well)] border border-[var(--border-subtle)] rounded-lg my-3 w-full overflow-hidden">
         <div className="px-3 py-1.5 border-b border-[var(--border-subtle)] flex justify-between text-xs text-[var(--text-muted)]">
           <span>Terminal Output</span>
-          {screen === "installing" && stage === "downlaod" && total > 0 && (
+          {screen === "installing" && stage === "download" && total > 0 && (
             <span className="font-mono">
               {downloaded} / {total} bytes ({formatBytes(speedBps)}/s)
             </span>
@@ -392,10 +394,16 @@ function App() {
     <>
       {screen === "setup" && (
         <>
-          <div className="flex items-center justify-center h-screen">
-            <Button onClick={startInstall}>
-              Install Armor3D <ArrowRight />
+          <div className="flex flex-col items-center justifyt-center gap-5 h-screen">
+            <img src={armor3dIcon} className="w-16 h-16 rounded-lg" />
+            <Button isDisabled={initializing || !diskEnough} onPress={startInstall}>
+              {existingInstall ? "Update Armor3D" : "Install Armor3D"} <ArrowRight />
             </Button>
+            {!initializing && !diskEnough && (
+              <Typography type="body-xs" className="text-[#f06a6a]">
+                Not enough disk space on {driveLabel} ({freeText} free)
+              </Typography>
+            )}
           </div>
           <div className="fixed top-2 left-2 p-4">
             <Button isIconOnly variant="tertiary" onClick={() => exit(0)}>
@@ -407,8 +415,8 @@ function App() {
               <Gear />
             </Button>
           </div>
-          <div className="fixed bottom-2 right-2 p-4" onClick={startUninstall}>
-            <Button isIconOnly variant="danger">
+          <div className="fixed bottom-2 right-2 p-4">
+            <Button isIconOnly variant="danger" onPress={() => setScreen("uninstall-confirm")}>
               <TrashBin />
             </Button>
           </div>
@@ -495,7 +503,7 @@ function App() {
           )}
           <div className="flex flex-col items-center justify-center my-20 mx-5">
               <ProgressBar value={progress}>
-                <Label>Installing</Label>
+                <Label>{statusMsg}</Label>
                 <ProgressBar.Output />
                 <ProgressBar.Track>
                   <ProgressBar.Fill className={
@@ -504,10 +512,8 @@ function App() {
                       : "bg-accent"
                   }/>
                 </ProgressBar.Track>
-              </ProgressBar>
-              <div className="bg-[#36454F] my-3 w-full">      
-                {terminalBox}
-              </div>
+              </ProgressBar> 
+              {terminalBox}
           </div>
         </>
       )}
@@ -523,7 +529,7 @@ function App() {
           )}
           <div className="flex flex-col items-center justify-center my-20 mx-5">
               <ProgressBar value={progress}>
-                <Label>Removing</Label>
+                <Label>{statusMsg}</Label>
                 <ProgressBar.Output />
                 <ProgressBar.Track>
                   <ProgressBar.Fill className={
@@ -533,25 +539,55 @@ function App() {
                   }/>
                 </ProgressBar.Track>
               </ProgressBar>
-              <div className="bg-[#36454F] my-3 w-full">      
-                {terminalBox}
-              </div>
+              {terminalBox}
           </div>
         </>
       )}
       {screen === "finished-install" && (
-        <div className="flex flex-col items-center justify-center h-screen">
+        <div className="flex flex-col items-center justify-center gap-5 h-screen">
           <Chip color="success">
             Finished Install
           </Chip>
+          <Typography type="body-xs" className="text-[#9ba5b4] font-mono">{installPath}</Typography>
+          <div className="flex gap-3">
+            <Button variant="secondary" onPress={() => exit(0)}>Close</Button>
+            <Button onPress={handleLaunch}>
+              Launch Armor3D <ArrowRight />
+            </Button>
+          </div>
         </div>
       )}
       {screen === "finished-uninstall" && (
-        <div className="flex flex-col items-center justify-center h-screen">
+        <div className="flex flex-col items-center justify-center gap-5 h-screen">
           <Typography type="h1" align="center">Successfully Uninstalled</Typography>
-          <Link href="https://github.com/NMaster23/Armor3D/issues">
-            <Link.Icon />
+          <Link onPress={() => openUrl("https://github.com/NMaster23/Armor3D/issues")}>
+            Report an issue <Link.Icon />
           </Link>
+          <Button variant="secondary" onPress={() => exit(0)}>Close</Button>
+        </div>
+      )}
+      {screen === "uninstall-confirm" && (
+        <div className="flex flex-col items-center justify-center gap-5 h-screen px-8">
+          <Typography type="h1" align="center">Uninstall Armor3D</Typography>
+          <Typography type="body-xs" className="text-[#9ba5b4] font-mono">
+            {existingInstall?.install_dir || installPath}
+          </Typography>
+          <Checkbox id="remove-data" isSelected={removeUserData} onChange={setRemoveUserData}>
+            <Checkbox.Content>
+              <Checkbox.Control>
+                <Checkbox.Indicator />
+              </Checkbox.Control>
+              <Label>Delete saved settings &amp; API key</Label>
+            </Checkbox.Content>
+          </Checkbox>
+          <div className="flex gap-3 mt-2">
+            <Button variant="secondary" onPress={() => (launchedAsUninstall ? exit(0) : setScreen("setup"))}>
+              {launchedAsUninstall ? "Cancel" : "Back"}
+            </Button>
+            <Button variant="danger" onPress={startUninstall}>
+              <TrashBin /> Uninstall
+            </Button>
+          </div>
         </div>
       )}
     </>
