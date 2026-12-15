@@ -25,6 +25,12 @@ pub struct Payload {
     pub stage: String,
 }
 
+#[derive(Serialize, Clone)]
+pub struct LogPayload {
+    level: String,
+    line: String,
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 pub struct DefaultStartup {
     pub osnap: bool,
@@ -109,6 +115,20 @@ pub fn emit_progress(
     );
 }
 
+pub fn emit_log(
+    window: &tauri::Window,
+    level: String,
+    line: String,
+) {
+    let _ = window.emit(
+        "install-log",
+        LogPayload {
+            level,
+            line,
+        }
+    );
+}
+
 pub fn payload(
     window: &tauri::Window,
     progress: f32,
@@ -116,6 +136,7 @@ pub fn payload(
     stage: &str,
 ) {
     emit_progress(window, progress, msg, stage, 0, 0, 0);
+    emit_log(window, "info".to_string(), msg.to_string());
 }
 
 fn start_menu_dir() -> Result<PathBuf, String> {
@@ -315,9 +336,12 @@ async fn install_app(window: tauri::Window, target_dir: String, state: tauri::St
     let result = tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
         payload(&window, 5.0, "Checking disk space...", "prepare");
         let space = check_disk_space(target_dir.clone())?;
+        emit_log(&window, "disk".to_string(), format!("Free Space: {}", space.free));
+        emit_log(&window, "disk".to_string(), format!("Required Space: {}", space.required));
         if !space.enough {
             return Err("Not enough disk space. Minimum 1GB Free required".to_string());
         }
+        emit_log(&window, "disk".to_string(), "Enough Free Space".to_string());
         payload(&window, 10.0, "Preparing Installation", "prepare");
         let dest = PathBuf::from(&target_dir);
         fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
@@ -338,6 +362,8 @@ async fn install_app(window: tauri::Window, target_dir: String, state: tauri::St
         let mut write_err: Option<String> = None;
         let mut last_emit = Instant::now().checked_sub(Duration::from_secs(1)).unwrap_or_else(Instant::now);
         let mut last_bytes: u64 = 0;
+        let mut last_log = Instant::now();
+        let mut last_run = 0;
         payload(&window, 12.0, "Connecting to Github for Download", "download");
         let perform_res = {
             let mut transfer = easy.transfer();
@@ -369,6 +395,10 @@ async fn install_app(window: tauri::Window, target_dir: String, state: tauri::St
                         30.0
                     };
                     emit_progress(&window, pct, "Downloading Armor3D...", "download", downloaded, total, speed_bps);
+                    if now.duration_since(last_log) >= Duration::from_secs(1) {
+                        emit_log(&window, "download".to_string(), format!("{} bytes downloaded", downloaded));
+                        last_log = now;
+                    }
                     last_emit = now;
                     last_bytes = downloaded;
                 }
@@ -427,11 +457,15 @@ async fn install_app(window: tauri::Window, target_dir: String, state: tauri::St
     .map_err(|e| format!("Install task failed: {}", e))
     .and_then(|r| r);
 
-    if result.is_err() {
-        if cancel_check.load(Ordering::SeqCst) {
-            set_taskbar_progress(&taskbar_win, ProgressBarStatus::None, None);
-        } else {
-            set_taskbar_progress(&taskbar_win, ProgressBarStatus::Error, Some(100));
+    match &result {
+        Ok(()) => emit_log(&taskbar_win, "ok".to_string(), "Install Finished Successfully".to_string()),
+        Err(e) => {    
+            emit_log(&taskbar_win, "err".to_string(), format!("Install Failed with Error: {}", e));
+            if cancel_check.load(Ordering::SeqCst) {
+                set_taskbar_progress(&taskbar_win, ProgressBarStatus::None, None);
+            } else {
+                set_taskbar_progress(&taskbar_win, ProgressBarStatus::Error, Some(100));
+            }
         }
     }
     result
@@ -564,9 +598,12 @@ async fn uninstall_app(window: tauri::Window, rem_user_data: bool) -> Result<(),
     .await
     .map_err(|e| format!("Uninstall task failed: {}", e))
     .and_then(|r| r);
-
-    if result.is_err() {
-        set_taskbar_progress(&taskbar_win, ProgressBarStatus::Error, Some(100));
+    match &result {
+        Ok(()) => emit_log(&taskbar_win, "ok".to_string(), "Uninstall Finished Successfully".to_string()),
+        Err(e) => {    
+            emit_log(&taskbar_win, "err".to_string(), format!("Uninstall Failed with Error: {}", e));
+            set_taskbar_progress(&taskbar_win, ProgressBarStatus::Error, Some(100));
+        }
     }
     result
 }

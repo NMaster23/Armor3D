@@ -5,6 +5,10 @@
 :root {
   font-family: "Commissioner";
   color-scheme: dark;
+  --font-sans: "Commissioner", system-ui, sans-serif;
+  --default-font-family: "Commissioner", system-ui, sans-serif;
+  --surface-window: #111318;
+  --surface-well: #0b0d11;
   --surface-control: #1e232c;
   --surface-control-hover: #262d38;
   --border-subtle: #262c36;

@@ -27,6 +27,12 @@ import { exit } from "@tauri-apps/api/app";
 
 type Screen = "setup" | "uninstall-confirm" | "installing" | "uninstalling" | "configuring" | "finished-install" | "finished-uninstall";
 
+interface LogEntry {
+  ts: string,
+  level: string,
+  line: string,
+}
+
 interface InstallPaths {
   default_dir: string;
   desktop_dir: string;
@@ -120,6 +126,15 @@ function App() {
   const [statusMsg, setStatusMsg] = useState("Waiting to start");
   const [stage, setStage] = useState("prepare");
   const [downloaded, setDownloaded] = useState(0);
+  const [logs, setLogs] = useState<LogEntry[]>([]);
+  const logEndRef = useRef<HTMLDivElement>(null);
+  const pushLog = (level: string, line: string) => {
+    const ts = new Date().toLocaleTimeString("en-US", { hour12: false });
+    setLogs((prev) => [...prev, { ts, level, line }]);
+  };
+  useEffect(() => {
+    logEndRef.current?.scrollIntoView({ behavior: "smooth"});
+  }, ["logs"])
   const [total, setTotal] = useState(0);
   const [speedBps, setSpeedBps] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -215,6 +230,7 @@ function App() {
     setDownloaded(0);
     setTotal(0);
     setSpeedBps(0);
+    setLogs([]);
 
     const unlisten = await listen<ProgressPayload>("install-progress", (event) => {
       const p = event.payload;
@@ -227,13 +243,15 @@ function App() {
         setSpeedBps(p.speed_bps);
       }
     });
-
+    const unListenLog = await listen<{ level: string, line: string }>("install-log", (event) => {
+      pushLog(event.payload.level, event.payload.line);
+    });
     try {
       await invoke("install_app", {
         targetDir: installPath,
         createDesktop,
         createStart,
-        default_units,
+        defaultUnits,
       });
       setProgress(100);
       setStage("finished");
@@ -244,6 +262,7 @@ function App() {
       setErrorMsg(String(err));
     } finally {
       unlisten();
+      unListenLog();
       setIsWorking(false);
       setCancelling(false);
     }
@@ -259,14 +278,13 @@ function App() {
     setProgress(0);
     setStage("prepare");
     setStatusMsg("Locating installed files...");
-
+    setLogs([]);
     const unlisten = await listen<ProgressPayload>("install-progress", (event) => {
       const p = event.payload;
       setProgress(p.progress);
       setStatusMsg(p.msg);
       setStage(p.stage);
     });
-
     try {
       await invoke("uninstall_app", { remUserData: removeUserData });
       setProgress(100);
@@ -322,6 +340,54 @@ function App() {
       ? `${(freeBytes / 1024 ** 3).toFixed(1)} GB`
       : "Unavailable";
   const requiredGB = (requiredBytes / 1024 ** 3).toFixed(1);
+  const terminalBox = (
+    <>
+      <div className="bg-[var(--surface-well)] border border-[var(--border-subtle)] roundeed-lg my-3 w-full overflow-hidden">
+        <div className="px-3 py-1.5 border-b border-[var(--border-subtle)] flex justify-between text-xs text-[var(--text-muted)]">
+          <span>Terminal Output</span>
+          {screen === "installing" && stage === "downlaod" && total > 0 && (
+            <span className="font-mono">
+              {downloaded} / {total} bytes ({formatBytes(speedBps)}/s)
+            </span>
+          )}
+        </div>
+        <div role="log" className="h-44 overflow-y-auto p-3 font-mono text-xs space-y-1">
+          {logs.map((entry, idx) => (
+            <div
+              key={idx}
+              className={
+                entry.level === "err"
+                  ? "text-[#f06a6a]"
+                  : entry.level === "ok"
+                  ? "text-[#3fb950]"
+                  : entry.level === "download"
+                  ? "text-[#58a6ff]"
+                  : "text-[#d5dce6]" 
+              }
+            >
+              <span className="text-[#7d8796] mr-2">[{entry.ts}]</span>
+              <span className="mr-1.5">[{entry.level.toUpperCase()}]</span>
+              <span>{entry.line}</span>
+            </div>
+          ))}
+          <div ref={logEndRef} />
+        </div>
+      </div>
+      <div className="flex gap-3 mt-2">
+        {isWorking && screen === "installing" && (
+          <Button variant="danger" isDisabled={cancelling} onPress={handleCancel}>
+            {cancelling ? "Cancelling..." : "Cancel"}
+          </Button>
+        )}
+        {errorMsg && (
+          <>
+            <Button variant="secondary" onPress={handleBack}>Back</Button>
+            <Button onPress={screen === "uninstalling" ? startUninstall : startInstall}>Retry</Button>
+          </>
+        )}
+      </div>
+    </>
+  )
   return (
     <>
       {screen === "setup" && (
@@ -440,7 +506,7 @@ function App() {
                 </ProgressBar.Track>
               </ProgressBar>
               <div className="bg-[#36454F] my-3 w-full">      
-                <Typography type="h6" className="my-3 mx-3">Terminal Output:</Typography>
+                {terminalBox}
               </div>
           </div>
         </>
@@ -468,20 +534,20 @@ function App() {
                 </ProgressBar.Track>
               </ProgressBar>
               <div className="bg-[#36454F] my-3 w-full">      
-                <Typography type="h6" className="my-3 mx-3">Terminal Output:</Typography>
+                {terminalBox}
               </div>
           </div>
         </>
       )}
       {screen === "finished-install" && (
-        <div className="flex-col items-center justify-center h-screen">
+        <div className="flex flex-col items-center justify-center h-screen">
           <Chip color="success">
             Finished Install
           </Chip>
         </div>
       )}
       {screen === "finished-uninstall" && (
-        <div className="flex-col items-center justify-center h-screen">
+        <div className="flex flex-col items-center justify-center h-screen">
           <Typography type="h1" align="center">Successfully Uninstalled</Typography>
           <Link href="https://github.com/NMaster23/Armor3D/issues">
             <Link.Icon />
