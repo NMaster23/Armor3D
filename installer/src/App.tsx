@@ -88,7 +88,9 @@ function App() {
     setLogs((prev) => [...prev, { ts, level, line }]);
   };
   useEffect(() => {
-    logEndRef.current?.scrollIntoView({ behavior: "smooth"});
+    if (logEndRef.current) {
+      logEndRef.current.scrollTop = logEndRef.current.scrollHeight;
+    }
   }, [logs])
   const [total, setTotal] = useState(0);
   const [speedBps, setSpeedBps] = useState(0);
@@ -283,34 +285,31 @@ function App() {
       : "Unavailable";
   const terminalBox = (
     <>
-      <div className="bg-[var(--surface-well)] border border-[var(--border-subtle)] rounded-lg my-3 w-full overflow-hidden">
+      <div className="bg-[#0c0c0c] border border-[#242424] rounded-lg my-3 w-full overflow-hidden">
         <div className="px-3 py-1.5 border-b border-[var(--border-subtle)] flex justify-between text-xs text-[var(--text-muted)]">
           <span>Terminal Output</span>
           {screen === "installing" && stage === "download" && total > 0 && (
-            <span className="font-mono">
+            <span className="font-mono [font-variant-numeric:tabular-nums]">
               {downloaded} / {total} bytes ({formatBytes(speedBps)}/s)
             </span>
           )}
         </div>
-        <div role="log" className="h-44 overflow-y-auto p-3 font-mono text-xs space-y-1">
-          {logs.map((entry, idx) => (
-            <div
-              key={idx}
-              className={
-                entry.level === "err"
-                  ? "text-[#f06a6a]"
-                  : entry.level === "ok"
-                  ? "text-[#3fb950]"
-                  : entry.level === "download"
-                  ? "text-[#58a6ff]"
-                  : "text-[#d5dce6]" 
-              }
-            >
-              <span className="text-[#7d8796] mr-2">[{entry.ts}]</span>
-              <span className="mr-1.5">[{entry.level.toUpperCase()}]</span>
-              <span>{entry.line}</span>
-            </div>
-          ))}
+        <div role="log" className="h-44 overflow-y-auto p-3 font-mono text-xs loading-relaxed space-y-0.5 select-text">
+          {logs.map((entry, idx) => {
+            const isLatest = idx === logs.length - 1;
+            const isErr = entry.level === "err";
+            return (
+              <div key={idx} className={
+                isErr
+                  ? "text-[#e5534b]"
+                  : isLatest
+                  ? "text-[#eaeaea]"
+                  : "text-[#7a7a7a]"
+              }>
+                {isErr ? `Error: ${entry.line}` : entry.line}
+              </div>
+            );
+          })}
           <div ref={logEndRef} />
         </div>
       </div>
@@ -440,7 +439,7 @@ function App() {
               </Button>
             </div>
           )}
-          <div className="flex flex-col items-center justify-center my-20 mx-5">
+          <div className="flex flex-col items-center justify-center my-6 mx-6">
               <ProgressBar value={progress}>
                 <Label>{statusMsg}</Label>
                 <ProgressBar.Output />
