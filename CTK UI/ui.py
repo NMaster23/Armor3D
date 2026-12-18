@@ -5417,6 +5417,8 @@ def executeaiactions(actions):
             results.append("Drew a closed shape" if closed else "Drew a line")
         else:
             results.append("Could not create the requested shape")
+    if results:
+        renderer.render()
     return results
 def finishairesponse():
     global aibusy
@@ -5530,7 +5532,24 @@ def getaiscene():
                 'selected': selected,
             }
         })
-
+    known_ids = {item['id'] for item in objects}
+    for object_id, selected in renderer.material_object_data():
+        if object_id in known_ids:
+            continue
+        assignment = objectmaterials.get(object_id)
+        material_name = (
+            assignment.get('name')
+            if isinstance(assignment, dict)
+            else assignment
+        )
+        objects.append({
+            "id": object_id, "object_type": "other_renderable", "geometry_type": "not_described", "appearance": {
+                "material": material_name or "None",
+            },
+            "properties": {
+                "selected": selected
+            }
+        })
     for mesh_id, selected, triangle_count in renderer.imported_mesh_data():
         objects.append({
             "id": mesh_id,
