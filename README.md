@@ -182,6 +182,8 @@ Configure all objects to your liking first, using the materials side bar. After 
 ## DEMO
 <img width="1917" height="1016" alt="image" src="https://github.com/user-attachments/assets/ce717b7a-3042-4193-83d5-b353d44d0ea5" />
 <img width="1919" height="1027" alt="image" src="https://github.com/user-attachments/assets/0d434bfd-1ef0-4037-873e-fd576948d7cc" />
+<img width="1919" height="1022" alt="Screenshot 2026-12-17 190917" src="https://github.com/user-attachments/assets/483265ee-6906-4ee1-9259-a597b5e2afd3" />
+
 
 
 
