@@ -140,26 +140,34 @@ struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
     @location(0) texture_coordinates: vec2<f32>,
     @location(1) color: vec4<f32>,
-};
+    @location(2) world_position: vec3<f32>,
+    @location(3) normal: vec3<f32>
+    };
 
 @vertex
 fn vs_main(input: VertexInput) -> VertexOutput {
-    var output: VertexOutput;
+    var output: VertextOutput;
     output.clip_position =
         camera_light.view_proj * vec4<f32>(input.position, 1.0);
     output.texture_coordinates = input.texture_coordinates;
     output.color = input.color;
+    output.world_position = input.position;
+    output.normal = input.normal;
     return output;
 }
 
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let texel = textureSample(
-        material_texture,
-        material_sampler,
-        input.texture_coordinates
-    );
-    return texel * input.color;
+    material_texture, material_sampler,input.texture_coordinates);
+    let base_color = texel * input.color;
+    let normal = normalize(input.normal);
+    let light_direction = normalize(
+    camera_light.light_pos.xyz - input.world_position);
+    let diffuse = max(dot(normal, light_direction),0.0);
+    let ambient = 0.32;
+    let lighting = ambient + diffuse * 0.68;
+    return vec4<f32>(base_color.rgb * lighting, base_color.a);
 }
 "#;
 
