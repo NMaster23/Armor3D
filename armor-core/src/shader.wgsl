@@ -54,7 +54,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let diffuse = 0.18 + attenuation * abs(dot(n, light_dir));
 
     if has_material {
-        let layer = i32(round(abs(in.color.a) * 8.0)) - 1;
+        let layer = i32(round(abs(in.color.a) * 33.0)) - 1;
         let weights = pow(abs(n), vec3<f32>(4.0));
         let blend = weights / max(weights.x + weights.y + weights.z, 0.0001);
         let scale = 0.5;

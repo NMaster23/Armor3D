@@ -121,6 +121,19 @@ pub fn handle_input(pos: (f64, f64), button: &str, vec: (f32, f32, f32)) -> PyRe
 
 #[pymethods]
 impl ViewportRenderer {
+    fn register_custom_material(
+        &mut self,
+        name: String, image_path: String,
+    ) -> PyResult<()> {
+        let layer = self
+            .state
+            .register_custom_material(&name, &image_path)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        self.state
+            .viewport
+            .register_custom_material(name, layer as usize);
+        Ok(())
+    }
     pub fn split_selected_curve(&mut self, cutter_id: usize) -> Vec<usize> {
         self.state.viewport.split_select_curve(cutter_id)
     }

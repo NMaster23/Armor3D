@@ -1,6 +1,8 @@
 use crate::gumball::Gumball;
 use crate::camera::{Camera, CameraUniform};
 use crate::reference_image::ReferenceImageLayer;
+use std::collections::HashMap;
+use std::path::Path;
 use crate::viewport::{PolyLine, TextEntity, Viewport};
 use crate::{GRAPH_INDICES, GRAPH_VERTICES, Vertex};
 use cgmath::Vector3;
@@ -16,7 +18,9 @@ use winit::dpi::PhysicalPosition;
 use winit::window::Window;
 const INITIAL_POINT_SIZE: usize = 16;
 const MATERIAL_TEXTURE_SIZE: u32 = 512;
-const MATERIAL_COLOR_MAPS: [&[u8]; 9] = [
+const BUILTIN_MATERIAL_COUNT: usize = 9;
+const MATERIAL_LAYER_COUNT: u32 = 33;
+const MATERIAL_COLOR_MAPS: [&[u8]; BUILTIN_MATERIAL_COUNT] = [
     include_bytes!("../../Assets/Materials/Concrete049/Concrete049_2K-PNG_Color.png"),
     include_bytes!("../../Assets/Materials/DiamondPlate005B/DiamondPlate005B_2K-PNG_Color.png"),
     include_bytes!("../../Assets/Materials/Fabric004/Fabric004_2K-PNG_Color.png"),
@@ -25,7 +29,7 @@ const MATERIAL_COLOR_MAPS: [&[u8]; 9] = [
     include_bytes!("../../Assets/Materials/Plastic007/Plastic007_2K-PNG_Color.png"),
     include_bytes!("../../Assets/Materials/Rubber001/Rubber001_2K-PNG_Color.png"),
     include_bytes!("../../Assets/Materials/Wood051/Wood051_2K-PNG_Color.png"),
-    include_bytes!("../../Assets/Materials/Fabric086/Fabric086_4K-JPG_Color.jpg"),
+    include_bytes!("../../Assets/Materials/Fabric086/Fabric086_4K-JPG_Color.jpg")
 ];
 fn create_material_texture_resources(
     device: &wgpu::Device,
@@ -35,7 +39,7 @@ fn create_material_texture_resources(
         size: wgpu::Extent3d {
             width: MATERIAL_TEXTURE_SIZE,
             height: MATERIAL_TEXTURE_SIZE,
-            depth_or_array_layers: MATERIAL_COLOR_MAPS.len() as u32, },
+            depth_or_array_layers: MATERIAL_LAYER_COUNT, },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -71,8 +75,24 @@ fn create_material_texture_resources(
         label: Some("Material Color Map Array View"),
         dimension: Some(wgpu::TextureViewDimension::D2Array),
         base_array_layer: 0,
-        array_layer_count: Some(MATERIAL_COLOR_MAPS.len() as u32),
+        array_layer_count: Some(MATERIAL_LAYER_COUNT),
         ..Default::default()});
+    let white = vec![255u8; (MATERIAL_TEXTURE_SIZE * MATERIAL_TEXTURE_SIZE * 4) as usize];
+    for layer in BUILTIN_MATERIAL_COUNT..MATERIAL_LAYER_COUNT as usize {
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfoBase {
+                texture: &texture, mip_level: 0, origin: wgpu::Origin3d {x:0, y:0, z: layer as u32}, aspect: wgpu::TextureAspect::All,
+            },
+            &white, wgpu::TexelCopyBufferLayout {
+                offset: 0, bytes_per_row: Some(MATERIAL_TEXTURE_SIZE * 4), rows_per_image: Some(MATERIAL_TEXTURE_SIZE)
+            },
+            wgpu::Extent3d {
+                width: MATERIAL_TEXTURE_SIZE,
+                height: MATERIAL_TEXTURE_SIZE,
+                depth_or_array_layers: 1,
+            }
+        );
+    }
     let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
         label: Some("Repeating Material Sampler"),
         address_mode_u: wgpu::AddressMode::Repeat,
@@ -174,6 +194,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 pub struct State {
     surface: wgpu::Surface<'static>,
     device: wgpu::Device,
+    custom_material_indices: HashMap<String, u32>,
+    next_custom_material_layer: u32,
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
     pub white_viewport: bool,
@@ -219,6 +241,43 @@ pub struct State {
 }
 
 impl State {
+    pub fn register_custom_material(&mut self, name:&str, image_path: &str) -> anyhow::Result<u32> {
+    if let Some(layer) = self.custom_material_indices.get(name) {
+        return Ok(*layer);
+    }
+    if self.next_custom_material_layer >= MATERIAL_LAYER_COUNT {
+        anyhow::bail!("Custom material limit reached (24)");
+    }
+    let image = image::open(Path::new(image_path))?
+        .resize_exact(
+            MATERIAL_TEXTURE_SIZE,
+            MATERIAL_TEXTURE_SIZE,
+            image::imageops::FilterType::Lanczos3
+        )
+        .to_rgba8();
+    let layer = self.next_custom_material_layer;
+    self.queue.write_texture(
+        wgpu::TexelCopyTextureInfoBase {
+            texture: &self._material_texture,
+            mip_level: 0, origin: wgpu::Origin3d{x: 0, y:0, z: layer},
+            aspect: wgpu::TextureAspect::All,
+        },
+        image.as_raw(),
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(MATERIAL_TEXTURE_SIZE * 4),
+            rows_per_image: Some(MATERIAL_TEXTURE_SIZE)
+        },
+        wgpu::Extent3d {
+            width: MATERIAL_TEXTURE_SIZE,
+            height: MATERIAL_TEXTURE_SIZE,
+            depth_or_array_layers: 1,
+        },
+        );
+    self.custom_material_indices.insert(name.to_owned(), layer);
+    self.next_custom_material_layer += 1;
+    Ok(layer)
+}
     pub fn import_reference_image(&mut self, path: &str, opacity: f32) -> anyhow::Result<()> {
         self.reference_image
             .load(&self.device, &self.queue, path, opacity)
@@ -537,6 +596,8 @@ impl State {
         let (depth_texture, depth_view) = Self::create_depth_texture(&device, size.width, size.height);
         Ok(Self {
             reference_image,
+            custom_material_indices: HashMap::new(),
+            next_custom_material_layer: BUILTIN_MATERIAL_COUNT as u32,
             surface,
             device,
             queue,
@@ -830,6 +891,8 @@ impl State {
             surface,
             reference_image,
             white_viewport: false,
+            custom_material_indices: HashMap::new(),
+            next_custom_material_layer: BUILTIN_MATERIAL_COUNT as u32,
             device,
             queue,
             config,

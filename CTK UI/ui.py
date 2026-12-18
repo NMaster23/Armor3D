@@ -4,6 +4,7 @@ from tkinter import Canvas, Frame, filedialog, Toplevel, StringVar, simpledialog
 import sys
 import re
 import ezdxf
+from tkinter import filedialog
 from ezdxf import units
 import math
 import rhino3dm
@@ -3485,7 +3486,8 @@ material_catalog = {
     "Plastic 007": "Plastic007",
     "Rubber 001": "Rubber001",
     "Wood 051": "Wood051",}
-materialnames = list(material_catalog)
+materialnames = list(material_catalog) + ["Custom..."]
+custommaterialpaths = {}
 def getmaterialmaps(materialname):
     foldername = material_catalog.get(materialname)
     if foldername is None:
@@ -3547,9 +3549,29 @@ def draw_material_rows():
 def select_material_canvas(event):
     global materials_selected
     index = int(materials_canvas.canvasy(event.y) // MATERIAL_ROW_HEIGHT)
-    if 0 <= index < len(materialnames):
-        materials_selected = (None if materialnames[index] == "None" else materialnames[index])
-        draw_material_rows()
+    if not 0 <= index < len(materialnames):
+        return
+    name = materialnames[index]
+    if name == 'Custom...':
+        path = filedialog.askopenfilename(
+            parent=app,
+            title="Choose a material image",
+            filetypes=[
+                ("Image files", "*.png *.jpg *.jpeg *.bmp *.tif *.tiff"),
+                ("All files", "*.*"),
+            ],
+        )
+        if not path:
+            return
+        image_path = str(Path(path).resolve())
+        custom_name = Path(path).stem
+        custommaterialpaths[custom_name] = image_path
+        if custom_name not in materialnames:
+            materialnames.insert(-1, custom_name)
+        materials_selected = custom_name
+    else:
+        materials_selected = None if name == 'None' else name
+    draw_material_rows()
 
 def hover_material_canvas(event):
     global material_hovered
@@ -3595,11 +3617,25 @@ def loadobjectmaterials():
         objectmaterials = {int(k): v for k, v in data.items()}
     except (OSError, ValueError, TypeError):
         objectmaterials = {}
+    for assignment in objectmaterials.values():
+        if not isinstance(assignment, dict):
+            continue
+        name = assignment.get('name')
+        custom_path = assignment.get("custom_color_path")
+        if name and custom_path and Path(custom_path).is_file():
+            custommaterialpaths[name] = custom_path
+            if name not in materialnames:
+                materialnames.insert(-1, name)
+    draw_material_rows()
     if renderer is not None:
         for object_id, assignment in objectmaterials.items():
-            material_name = assignment.get("name") if isinstance(assignment, dict) else assignment
+            if not isinstance(assignment, dict):
+                continue
+            material_name = assignment.get('name')
+            custom_path = assignment.get("custom_color_path")
+            if custom_path and Path(custom_path).is_file():
+                renderer.register_custom_material(material_name, custom_path)
             renderer.set_object_material(int(object_id), material_name or None)
-        renderer.render()
 selectedmaterialobjectid = None
 objectrowheight =30
 objectstitle = ctk.CTkLabel(materials_sidebar, text='Objects', font=("Segoe UI", 12), text_color="#EAEAEA")
@@ -3654,9 +3690,21 @@ def applyselectedmaterial(event=None):
         return
     if materials_selected is None:
         objectmaterials.pop(selectedmaterialobjectid, None)
+        renderer.set_object_material(selectedmaterialobjectid, None)
     else:
-        objectmaterials[selectedmaterialobjectid] = {"name": materials_selected, "maps": getmaterialmaps(materials_selected),}
-    renderer.set_object_material(selectedmaterialobjectid, materials_selected)
+        custom_path = custommaterialpaths.get(materials_selected)
+        if custom_path:
+            renderer.register_custom_material(materials_selected, custom_path)
+            objectmaterials[selectedmaterialobjectid] = {
+                "name": materials_selected,
+                "custom_color_path": custom_path,
+            }
+        else:
+            objectmaterials[selectedmaterialobjectid] = {
+                "name": materials_selected,
+                "maps": getmaterialmaps(materials_selected)
+            }
+        renderer.set_object_material(selectedmaterialobjectid, materials_selected)
     renderer.render()
     save_object_materials()
     refreshobjectrows()

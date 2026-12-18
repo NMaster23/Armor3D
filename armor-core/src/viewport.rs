@@ -167,6 +167,7 @@ pub struct Viewport {
     pub hist_surfaces: ShapeUndoStore<NurbsSurfaceEntity>,
     pub hist_imported_meshes: ShapeUndoStore<ImportedMeshEntity>,
     pub hist_solids: ShapeUndoStore<SolidEntity>,
+    pub custom_material_indices: HashMap<String, usize>,
     pub entities: Vec<PolyLine>,
     pub connected_groups: Vec<Vec<usize>>,
     pub active_polyline: Vec<Vector3<f32>>,
@@ -232,6 +233,10 @@ pub struct Viewport {
 }
 
 impl Viewport {
+    pub fn register_custom_material(&mut self, name: String, layer: usize) {
+        self.custom_material_indices.insert(name, layer);
+        self.rebuild_vertices();
+    }
     pub fn offset_curve_points(points: &[Vector3<f32>], dist: f32) -> Option<Vec<Vector3<f32>>> {
         if points.len() < 2 {
             return None;
@@ -1240,6 +1245,7 @@ impl Viewport {
             hist_solids: ShapeUndoStore::new(Vec::new()),
             entities: Vec::new(),
             connected_groups: Vec::new(),
+            custom_material_indices: HashMap::new(),
             active_polyline: Vec::new(),
             preview_point: None,
             selected_entity: None,
@@ -4713,8 +4719,8 @@ impl Viewport {
     fn object_draw_color(&self, object_id: usize, selected: bool, base: [f32; 4]) -> [f32; 4] {
         if self.material_render_mode {
             if let Some(material) = self.object_materials.get(&object_id) {
-                if let Some(index) = Self::material_texture_index(material) {
-                    return [1.0, 1.0, 1.0, -((index + 1) as f32) / 8.0];
+                if let Some(index) = self.material_texture_index(material) {
+                    return [1.0, 1.0, 1.0, -((index + 1) as f32) / 33.0];
                 }
             }
         }
@@ -4724,13 +4730,13 @@ impl Viewport {
         base
     }
 
-    fn material_texture_index(name: &str) -> Option<usize> {
+    fn material_texture_index(&self, name: &str) -> Option<usize> {
         let key: String = name
             .chars()
             .filter(|character| character.is_ascii_alphanumeric())
             .flat_map(char::to_lowercase)
             .collect();
-        match key.as_str() {
+        let builtin = match key.as_str() {
             "concrete049" => Some(0),
             "diamondplate005b" => Some(1),
             "fabric004" => Some(2),
@@ -4739,8 +4745,10 @@ impl Viewport {
             "plastic007" => Some(5),
             "rubber001" => Some(6),
             "wood051" => Some(7),
-            _ => None,
-        }
+            "fabric086" => Some(8),
+            _ => None
+        };
+        builtin.or_else(|| self.custom_material_indices.get(name).copied())
     }
 
     pub fn set_material_render_mode(&mut self, enabled: bool) {
