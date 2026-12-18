@@ -88,7 +88,7 @@ Additional smaller improvements and bug fixes are most likely documented in the 
 Armor3D is an early release, and some tools or AI actions may be incomplete or behave unexpectedly. Imported meshes and reference images are not yet fully understood by Armor AI. Check AI-generated changes before relying on them. In addition, this does not currently include the full feature-set of the actual Rhino CAD software, only a few important ones. 
 
 ## Download
-Download the EXE from the [latest Armor3D release](https://github.com/NMaster23/Armor3D/releases/tag/v8). After that is completed, ignore the Windows security feature, and then you're in the app!
+Download the EXE from the [latest Armor3D release](https://github.com/NMaster23/Armor3D/releases/tag/v10.5). After that is completed, ignore the Windows security feature, and then you're in the app!
 
 ## Run locally
 This version is specifically built for Windows.
