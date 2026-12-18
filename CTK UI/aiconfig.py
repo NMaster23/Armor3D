@@ -3,7 +3,7 @@ import os
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 API_URL = "https://ai.hackclub.com/proxy/v1/chat/completions"
-DEFAULTMODEL = "qwen/qwen3-32b"
+DEFAULTMODEL = "openai/gpt-5-mini"
 class HackAIError(RuntimeError):
     pass
 def parseairesponse(content):
@@ -80,6 +80,29 @@ def sendmessage(
                 "to set and save the active drawing layer color. "
                 "Always provide a six-digit hex color beginning with #. "
                 "The current active layer color is in scene settings under layer_color_hex. "
+                "Use set_object_material to assign or remove a material on any "
+                "supported scene object, regardless of its object type. "
+                "GEOMETRY QUALITY: Prefer native geometry actions over approximations. "
+                "Do not represent circles, cylinders, spheres, or other curved shapes "
+                "as a few straight polyline segments when a native circle, arc, revolve, "
+                "or solid-primitive action is available. "
+                "For cylinders, use the native cylinder action with a sufficiently high "
+                "subdivision count (at least 48) rather than drawing a polygonal outline. "
+                "For a 3D shape made from a circular profile, use a native circle action "
+                "and extrude it when both actions are supported. "
+                "Use smooth curves and consistent dimensions; avoid unnecessary tiny "
+                "segments or excessive detail. "
+                "Only use geometry actions and parameters that are explicitly listed as "
+                "supported. Never invent an action name. "
+                'Use {"action":"set_object_material","target":"selected",'
+                '"material":"Metal 050A"} for selected objects. '
+                'Use {"action":"set_object_material","target":"last_created",'
+                '"material":"Metal 050A"} for the latest object created in this reply. '
+                'Use {"action":"set_object_material","object_ids":[12],'
+                '"material":"Metal 050A"} for specific scene object IDs. '
+                'Use material "None" to remove an assigned material. '
+                "Only use material names available in the Armor3D Materials panel; "
+                "do not invent material names. "
                 'Use {"action":"connect_meshes","object_ids":[12,13]} '
                 "to group exactly two imported meshes together in their current positions. "
                 'If the user asks to connect the two currently selected meshes, use '
@@ -123,6 +146,11 @@ def sendmessage(
                 "\"offset\":[2,0,0]} to move scene objects by a relative "
                 "[x,y,z] offset. Use object IDs from the current scene data, "
                 "including NURBS surfaces. Positive Y moves up. "
+                'Use {"action":"set_object_material","target":"selected",'
+                '"material":"Metal 050A"} to apply a material to selected objects. '
+                'You can also use "object_ids":[12] instead of target "selected". '
+                'Valid materials are the names shown in the Armor3D Materials panel; '
+                '"None" removes the assigned material. Never invent material names. '
                 'Use {"action":"revolve","object_id":12,"degrees":180,'
                 '"axis_start":[1,0,0],"axis_end":[1,1,0]} for an existing profile. '
                 "The axis endpoints define a line; they do not create a visible line object. "

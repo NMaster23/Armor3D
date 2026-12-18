@@ -262,6 +262,9 @@ impl ViewportRenderer {
         self.state.white_viewport = enabled;
         self.state.viewport.set_material_render_mode(enabled);
     }
+    fn set_material_render_mode(&mut self, enabled: bool) {
+        self.state.viewport.set_material_render_mode(enabled);
+    }
     pub fn set_object_material(&mut self, object_id: usize, material: Option<String>) -> bool {
         self.state.viewport.set_object_material(object_id, material)
     }

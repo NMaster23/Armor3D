@@ -824,7 +824,14 @@ def loadaisettings():
                 continue
             key, value = line.split("=", 1)
             values[key.strip()] = value.strip().strip('"').strip("'")
-    return (values.get("OPENAI_API_KEY", ""), values.get("ARMOR3D_AI_MODEL", "gpt-5.5"))
+    model = values.get("ARMOR3D_AI_MODEL", "openai/gpt-5-mini")
+    if model in {
+        "openai/gpt-6-astra",
+        "openai/gpt-6-astra-pro",
+        "openai/gpt-6-sol-pro"
+    }:
+        model = "openai/gpt-6.2-sol"
+    return values.get("OPENAI_API_KEY", ""), model
 def saveaisettingsfile(api_key, model):
     api_key = api_key.replace("\n", "").strip()
     model = model.replace("\n", "").strip()
@@ -4955,6 +4962,84 @@ def executeaiactions(actions):
             else:
                 results.append("Color must be a hex value like #AABBCC")
             continue
+        if action_type == "create_cylinder":
+            origin = validpoint(action.get("origin", [0, 0, 0]))
+            try:
+                radius = float(action.get("radius"))
+                height = float(action.get('height'))
+                subdivisions = action.get('subdivisions', 32)
+            except (TypeError, ValueError):
+                results.append("Cylinder needs a valid radius and height")
+                continue
+            if (
+                origin is None or not math.isfinite(radius) or not math.isfinite(height) or radius<=0
+                or height <= 0 or type(subdivisions) is not int or not 8 <=subdivisions <= 128
+            ):
+                results.append("Ignored invalid cylinder dimensions")
+                continue
+            object_id = renderer.create_cylinder(origin[0], origin[1], origin[2], radius, height, subdivisions)
+            newly_created_ids.append(object_id)
+            results.append(f"Created cylinder (object {object_id})")
+            renderer.render()
+            continue
+        if action_type == "set_object_material":
+            material = action.get("material")
+            valid_materials = set(materialnames) - {"Custom..."}
+            if material not in valid_materials:
+                results.append(f"Unknown material: {material}")
+                continue
+            available_ids = {
+                object_id: selected
+                for object_id, selected in renderer.material_object_data()
+            }
+            target = action.get('target')
+            object_ids = action.get("object_ids")
+            if target == 'selected':
+                object_ids = [
+                    object_id
+                    for object_id, selected in available_ids.items()
+                    if selected
+                ]
+            elif target == 'last_created':
+                object_ids = newly_created_ids[-1:]
+            elif target == 'newly_created':
+                object_ids = list(newly_created_ids)
+            if (
+                not isinstance(object_ids, list)
+                or not object_ids
+                or any(type(object_id) is not int for object_id in object_ids)
+                or any(object_id not in available_ids for object_id in object_ids)
+            ):
+                results.append("Select an object or provide valid object IDs for the material")
+                continue
+            applied = 0
+            for object_id in object_ids:
+                if material == 'None':
+                    objectmaterials.pop(object_id, None)
+                    renderer.set_object_material(object_id, None)
+                else:
+                    custom_path = custommaterialpaths.get(material)
+                    if custom_path:
+                        if not Path(custom_path).is_file():
+                            continue
+                        renderer.register_custom_material(material, custom_path)
+                        objectmaterials[object_id] = {
+                            "name": material,
+                            "custom_color_path": custom_path
+                        }
+                    else:
+                        objectmaterials[object_id] = {
+                            "name": material,
+                            "maps": getmaterialmaps(material)
+                        }
+                    renderer.set_object_material(object_id, material)
+                    renderer.set_material_render_mode(True)
+                applied += 1
+            renderer.render()
+            save_object_materials()
+            refreshobjectrows()
+            results.append(f"Applied {material} to {applied} objects(s)" if applied else "Could not apply that material")
+            continue
         if action_type == 'undo':
             steps = action.get("steps", 1)
             if type(steps) is not int or not 1 <= steps <= 16:
@@ -5597,8 +5682,8 @@ ctk.CTkLabel(settingspanel, text='API key', font=("Lexend", 12), text_color="#EA
 apikeyentry= ctk.CTkEntry(settingspanel, width=460,height=36, show='*', placeholder_text="Enter API key", font=("Lexend", 12), fg_color="#0B0B0B", border_color=HOVER_BG)
 apikeyentry.place(x=25, y=105)
 ctk.CTkLabel(settingspanel, text="Model", font=("Lexend", 12), text_color="#EAEAEA").place(x=25, y=160)
-modelmenu = ctk.CTkOptionMenu(settingspanel, width=220, height=36, values=["openai/gpt-6-sol-pro","openai/gpt-4o-mini", "qwen/qwen3-32b", "google/gemini-2.5-flash", "moonshotai/kimi-k2", ], font=("Lexend", 12), fg_color=HOVER_BG, button_color="#555555", button_hover_color=HOVER_BORDER, dropdown_fg_color="#111111")
-modelmenu.set("voyageai/voyage-4")
+modelmenu = ctk.CTkOptionMenu(settingspanel, width=220, height=36, values=["openai/gpt-5-mini","openai/gpt-4o-mini", "qwen/qwen3-32b", "google/gemini-2.5-flash", "moonshotai/kimi-k2", "anthropic/claude-sonnet-5",], font=("Lexend", 12), fg_color=HOVER_BG, button_color="#555555", button_hover_color=HOVER_BORDER, dropdown_fg_color="#111111")
+modelmenu.set("openai/gpt-5-mini")
 modelmenu.place(x=25, y=185)
 clearhistorybutton = Canvas(settingspanel, width=180, height=38, bg="#111111", highlightthickness=0, cursor="hand2",)
 clearhistorytext = clearhistorybutton.create_text(90, 19, text="Clear AI History", fill="#EAEAEA", font=("Iceland", 16))
