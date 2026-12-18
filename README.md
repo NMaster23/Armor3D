@@ -79,8 +79,13 @@ Additional smaller improvements and bug fixes are most likely documented in the 
 - viewport textured floor and scene lighting
 - improved 3d mesh importing support
 
+## Extra week bug fixes/improvments
+- added custom material capabilities
+- added AI control object material
+- added Armor3D installer (still testing stages)
+
 ## Current limitations
-Armor3D does not yet include the full feature set of Rhino. There may be many incomplete features in the works - will fix in due time. The available features may not be polished, as this project is still in BETA. 
+Armor3D is an early release, and some tools or AI actions may be incomplete or behave unexpectedly. Imported meshes and reference images are not yet fully understood by Armor AI. Check AI-generated changes before relying on them. In addition, this does not currently include the full feature-set of the actual Rhino CAD software, only a few important ones. 
 
 ## Download
 Download the EXE from the [latest Armor3D release](https://github.com/NMaster23/Armor3D/releases/tag/v8). After that is completed, ignore the Windows security feature, and then you're in the app!
@@ -122,6 +127,11 @@ Use the path to your own `python.exe` if it differs. After the wheel is installe
 ## Rust Core and Viewport
 The viewport and 3D handling is implemented in Rust through the use of the WGPU crate in rust. The Rust renderer is passed to the frontend using a python extension through PyO3 and was compiled via maturin.
 The Rust side provides the 2D and 3D grid, camera, polyline drawing and preview, tessellation, end and near snapping, selection, and shape movement. Python forwards viewport input and manages the surrounding controls. More CAD tools are still in progress.
+
+## AI assistant and privacy
+
+#### Armor AI can answer questions about the drawing and run actions currently supported boy Armor3D. AI generated geometry may need extra review. 
+#### When you send a message, Armor3D sends it and relevant drawing data, such as object coordinates and selection state - to HACKAI. The app does not send a screenshot of the viewport. Your API key is stored locally in a .env file, and make sure to NOT commit it. 
 
 ## Next Steps
 - add more materials
